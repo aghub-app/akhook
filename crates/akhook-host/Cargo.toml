@@ -1,0 +1,17 @@
+[package]
+name = "akhook-host"
+version = "0.1.0"
+edition = "2024"
+description = "Wires an agent's adapter, the rules and their JavaScript together"
+
+[dependencies]
+akhook-agent = { path = "../akhook-agent" }
+akhook-cond = { path = "../akhook-cond" }
+akhook-core = { path = "../akhook-core" }
+akhook-js = { path = "../akhook-js" }
+akhook-schema = { path = "../akhook-schema" }
+akhook-std = { path = "../akhook-std" }
+
+[dev-dependencies]
+akhook-claude-code = { path = "../akhook-claude-code" }
+serde_json = "1"

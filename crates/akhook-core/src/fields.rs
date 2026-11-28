@@ -53,6 +53,15 @@ impl Fields for EventFields {
     }
 }
 
+/// What an element of an array the event's fields go through is called,
+/// in a rule's matches.
+pub fn element(path: &[String]) -> &str {
+    match path {
+        [tool, files] if tool == "tool" && files == "files" => "file",
+        _ => path.last().map_or("", String::as_str),
+    }
+}
+
 /// An enum's values as rules write them.
 fn choice<T: Serialize>(all: &[T]) -> Type {
     Type::Choice(

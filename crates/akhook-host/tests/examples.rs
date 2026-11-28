@@ -1,0 +1,37 @@
+//! Every case under examples/: a config, a hook call, and the output it
+//! should get.
+
+use std::{fs, path::Path};
+
+use akhook_claude_code::ClaudeCode;
+use akhook_host::Host;
+use serde_json::Value;
+
+#[test]
+fn examples() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut checked = 0;
+    for example in fs::read_dir(&root).unwrap() {
+        let dir = example.unwrap().path();
+        let config = dir.join("akhook.config.js");
+        if !config.exists() {
+            continue;
+        }
+        let mut host = Host::load(ClaudeCode, &config).unwrap();
+        for case in fs::read_dir(dir.join("cases")).unwrap() {
+            let path = case.unwrap().path();
+            let case: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            let output = host
+                .hook(case["hook"].as_str().unwrap(), &case["input"].to_string())
+                .unwrap();
+            let stdout = if output.stdout.is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_str(&output.stdout).unwrap()
+            };
+            assert_eq!(stdout, case["stdout"], "{}", path.display());
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no cases under {}", root.display());
+}

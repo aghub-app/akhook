@@ -1,0 +1,23 @@
+{
+  "hook": "PreToolUse",
+  "input": {
+    "session_id": "s-1",
+    "transcript_path": "/tmp/t.jsonl",
+    "cwd": "/repo",
+    "permission_mode": "default",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "/repo/app/.env.local",
+      "content": "KEY=1"
+    },
+    "tool_use_id": "toolu_1"
+  },
+  "stdout": {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "permissionDecision": "deny",
+      "permissionDecisionReason": "akhook [no-env-writes]: env files hold secrets; edit them by hand"
+    }
+  }
+}

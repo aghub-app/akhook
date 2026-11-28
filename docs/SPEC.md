@@ -48,12 +48,17 @@ akhook-schema       Event, Answer, Capabilities         serde
 akhook-core         Rule, RuleSet, event fields         → cond, schema, garde
 akhook-agent        Agent and Call traits               → schema
 akhook-claude-code  Claude Code's adapter               → agent, schema
+akhook-js           a config in Xmas.JS                 → core, xmas-runtime
+akhook-host         the wiring, as one function         → agent, core, js, std
 ```
 
 The core and the adapters do not depend on each other; both depend on
-the schema. Everything builds for `wasm32-unknown-unknown`.
+the schema. All but `akhook-js` and `akhook-host` build for
+`wasm32-unknown-unknown`. Rules are written with the npm package
+`packages/akhook`; `examples/` has configs and the hook calls they answer.
 
 ## Not built yet
 
-Rules in JavaScript (with `then` as a function), state across events, the
-host that runs hooks (broker, CLI), and adapters other than Claude Code's.
+State across events, `ctx.exec`, background `then`, a pool of realms,
+plugins, the broker and CLI, the wasm build of the core for JS hosts, TS
+types generated from Rust, and adapters other than Claude Code's.

@@ -1,0 +1,7 @@
+{
+  "name": "akhook",
+  "version": "0.1.0",
+  "description": "Rules for coding agents' hooks",
+  "type": "module",
+  "exports": "./index.js"
+}

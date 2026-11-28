@@ -6,4 +6,4 @@ mod fields;
 mod rule;
 
 pub use fields::EventFields;
-pub use rule::{Outcome, Rule, RuleSet};
+pub use rule::{Js, Matched, Outcome, Rule, RuleSet, Then, merge};

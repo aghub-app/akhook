@@ -8,6 +8,9 @@ Concepts are in [docs/SPEC.md](docs/SPEC.md); read it first.
 
 ```
 docs/                SPEC.md (concepts) and one doc per concept
+examples/            configs with hook calls and the output they get; also
+                     the host's test fixtures
+packages/akhook/     the npm package: the DSL, and the runtime's entry points
 crates/
   akhook-cond        condition solver over JSON; knows no events, no tests
   akhook-shell       shell scripts as the commands they run
@@ -16,6 +19,8 @@ crates/
   akhook-core        rules: Rule, RuleSet, the event's fields
   akhook-agent       the Agent and Call traits adapters implement
   akhook-<agent>     one adapter per agent (a provider)
+  akhook-js          a config loaded into Xmas.JS; calls into what it left in JS
+  akhook-host        receive → JS matchers → matching → then → merge → reply
 ```
 
 ## Boundaries
@@ -26,7 +31,8 @@ crates/
 - The host wires them (`receive` → ask the rules → `reply`) and does IO.
 - Adapters and core never depend on each other; both depend on
   `akhook-schema`. Split crates to force a boundary, not for size.
-- Everything builds for `wasm32-unknown-unknown`.
+- Everything but `akhook-js` and `akhook-host` builds for
+  `wasm32-unknown-unknown`.
 
 ## Provider crates
 
@@ -58,9 +64,14 @@ crates/akhook-<agent>/
 
 ## Checks
 
+Develop in `nix develop` (Rust with the wasm target, Node).
+
 ```sh
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo build --workspace --target wasm32-unknown-unknown
+cargo build --workspace --exclude akhook-js --exclude akhook-host --target wasm32-unknown-unknown
 ```
+
+Run one hook call against an example:
+`cargo run -p akhook-host --example run -- examples/guard/akhook.config.js PreToolUse < input.json`

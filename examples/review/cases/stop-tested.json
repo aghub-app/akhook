@@ -1,0 +1,13 @@
+{
+  "hook": "Stop",
+  "input": {
+    "session_id": "s-1",
+    "transcript_path": "/tmp/t.jsonl",
+    "cwd": "/repo",
+    "permission_mode": "default",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "last_assistant_message": "Done; all tests pass."
+  },
+  "stdout": null
+}

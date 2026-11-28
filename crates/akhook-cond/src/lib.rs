@@ -2,12 +2,18 @@
 //!
 //! It knows no events and no tests. [`Fields`] name the fields a tree may
 //! read, where each one is in the value and what it holds; [`Matchers`]
-//! are the tests a tree may run on them, by name. A path that goes through
+//! are the tests a tree may run on them, by name. A test can be external:
+//! the solver lists the calls it needs ([`Compiled::calls`]), someone else
+//! makes them, and the solver takes the results ([`Compiled::solve_with`]). A path that goes through
 //! an array with `[]` is matched once per element: the fields a tree reads
 //! through the same array come from the same element, and fields through
 //! different arrays from every pair of elements.
 
-use std::{collections::BTreeMap, fmt, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    sync::Arc,
+};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser::SerializeMap};
 use serde_json::Value;
@@ -116,9 +122,12 @@ pub enum TestError {
     Invalid(String),
 }
 
-/// Tests by name.
+/// Tests by name: those the solver runs, and external ones it only names.
 #[derive(Default, Clone)]
-pub struct Matchers(BTreeMap<String, Arc<dyn Matcher>>);
+pub struct Matchers {
+    run: BTreeMap<String, Arc<dyn Matcher>>,
+    external: BTreeSet<String>,
+}
 
 impl Matchers {
     pub fn new() -> Self {
@@ -126,13 +135,28 @@ impl Matchers {
     }
 
     pub fn with(mut self, name: impl Into<String>, matcher: impl Matcher + 'static) -> Self {
-        self.0.insert(name.into(), Arc::new(matcher));
+        self.run.insert(name.into(), Arc::new(matcher));
+        self
+    }
+
+    /// A test someone else runs: see [`Compiled::calls`].
+    pub fn with_external(mut self, name: impl Into<String>) -> Self {
+        self.external.insert(name.into());
         self
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.0.keys().map(String::as_str)
+        self.run.keys().chain(&self.external).map(String::as_str)
     }
+}
+
+/// A call of an external test: which test, with what arguments, on what
+/// value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Call {
+    pub test: String,
+    pub args: Value,
+    pub value: Value,
 }
 
 impl fmt::Debug for Matchers {
@@ -207,6 +231,7 @@ enum Node {
     Any(Vec<Node>),
     Not(Box<Node>),
     Match(Loc, Arc<dyn Check>),
+    External(Loc, String, Value),
 }
 
 /// A field's place: from the root, or from an element of one of the
@@ -249,9 +274,13 @@ impl Compiler<'_> {
                     .fields
                     .field(field)
                     .ok_or_else(|| CondError::UnknownField(field.clone()))?;
+                let loc = self.locate(field, &spec.path)?;
+                if self.matchers.external.contains(&test.name) {
+                    return Ok(Node::External(loc, test.name.clone(), test.args.clone()));
+                }
                 let matcher = self
                     .matchers
-                    .0
+                    .run
                     .get(&test.name)
                     .ok_or_else(|| CondError::UnknownTest(test.name.clone()))?;
                 let check = matcher
@@ -268,7 +297,7 @@ impl Compiler<'_> {
                             reason,
                         },
                     })?;
-                Node::Match(self.locate(field, &spec.path)?, Arc::from(check))
+                Node::Match(loc, Arc::from(check))
             }
         })
     }
@@ -304,11 +333,46 @@ impl Compiler<'_> {
 }
 
 impl Compiled {
+    /// The arrays the tree goes through, as paths from the root, in the
+    /// order [`solve`](Self::solve)'s indices refer to them.
+    pub fn arrays(&self) -> &[Vec<String>] {
+        &self.arrays
+    }
+
+    /// Every call of an external test the tree may need on the value, each
+    /// once.
+    pub fn calls(&self, value: &Value) -> Vec<Call> {
+        let mut calls = Vec::new();
+        self.each(value, |(_, elements)| {
+            collect(&self.node, value, elements, &mut calls)
+        });
+        calls
+    }
+
     /// Every way the tree holds on the value: for each, the index of the
-    /// element taken from each of the tree's arrays, in the order the tree
-    /// first reads them. A tree that goes through no array holds at most
-    /// one way, with no indices.
+    /// element taken from each of the tree's arrays. A tree that goes through
+    /// no array holds at most one way, with no indices. External tests fail.
     pub fn solve(&self, value: &Value) -> Vec<Vec<usize>> {
+        self.solve_with(value, &|_| false)
+    }
+
+    /// [`solve`](Self::solve), with the results of external calls.
+    pub fn solve_with(&self, value: &Value, results: &dyn Fn(&Call) -> bool) -> Vec<Vec<usize>> {
+        let mut solutions = Vec::new();
+        self.each(value, |(picks, elements)| {
+            if eval(&self.node, value, elements, results) {
+                solutions.push(picks.to_vec());
+            }
+        });
+        solutions
+    }
+
+    pub fn holds(&self, value: &Value) -> bool {
+        !self.solve(value).is_empty()
+    }
+
+    /// Every pick of one element from each array, the last array fastest.
+    fn each(&self, value: &Value, mut visit: impl FnMut((&[usize], &[&Value]))) {
         let arrays: Vec<&[Value]> = self
             .arrays
             .iter()
@@ -317,21 +381,17 @@ impl Compiled {
                 _ => &[],
             })
             .collect();
-        let mut solutions = Vec::new();
         if arrays.iter().any(|items| items.is_empty()) {
-            return solutions;
+            return;
         }
         let mut picks = vec![0; arrays.len()];
         loop {
             let elements: Vec<&Value> = arrays.iter().zip(&picks).map(|(a, &i)| &a[i]).collect();
-            if eval(&self.node, value, &elements) {
-                solutions.push(picks.clone());
-            }
-            // Next combination, the last array fastest.
+            visit((&picks, &elements));
             let mut position = picks.len();
             loop {
                 if position == 0 {
-                    return solutions;
+                    return;
                 }
                 position -= 1;
                 picks[position] += 1;
@@ -342,20 +402,46 @@ impl Compiled {
             }
         }
     }
+}
 
-    pub fn holds(&self, value: &Value) -> bool {
-        !self.solve(value).is_empty()
+fn field<'a>(loc: &Loc, root: &'a Value, elements: &[&'a Value]) -> Option<&'a Value> {
+    walk(loc.array.map_or(root, |index| elements[index]), &loc.keys)
+}
+
+fn eval(node: &Node, root: &Value, elements: &[&Value], results: &dyn Fn(&Call) -> bool) -> bool {
+    match node {
+        Node::All(nodes) => nodes.iter().all(|n| eval(n, root, elements, results)),
+        Node::Any(nodes) => nodes.iter().any(|n| eval(n, root, elements, results)),
+        Node::Not(node) => !eval(node, root, elements, results),
+        Node::Match(loc, check) => field(loc, root, elements).is_some_and(|v| check.check(v)),
+        Node::External(loc, test, args) => field(loc, root, elements).is_some_and(|v| {
+            results(&Call {
+                test: test.clone(),
+                args: args.clone(),
+                value: v.clone(),
+            })
+        }),
     }
 }
 
-fn eval(node: &Node, root: &Value, elements: &[&Value]) -> bool {
+fn collect(node: &Node, root: &Value, elements: &[&Value], calls: &mut Vec<Call>) {
     match node {
-        Node::All(nodes) => nodes.iter().all(|n| eval(n, root, elements)),
-        Node::Any(nodes) => nodes.iter().any(|n| eval(n, root, elements)),
-        Node::Not(node) => !eval(node, root, elements),
-        Node::Match(loc, check) => {
-            let base = loc.array.map_or(root, |index| elements[index]);
-            walk(base, &loc.keys).is_some_and(|value| check.check(value))
+        Node::All(nodes) | Node::Any(nodes) => {
+            nodes.iter().for_each(|n| collect(n, root, elements, calls));
+        }
+        Node::Not(node) => collect(node, root, elements, calls),
+        Node::Match(..) => {}
+        Node::External(loc, test, args) => {
+            if let Some(value) = field(loc, root, elements) {
+                let call = Call {
+                    test: test.clone(),
+                    args: args.clone(),
+                    value: value.clone(),
+                };
+                if !calls.contains(&call) {
+                    calls.push(call);
+                }
+            }
         }
     }
 }

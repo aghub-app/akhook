@@ -1,0 +1,14 @@
+[package]
+name = "akhook-js"
+version = "0.1.0"
+edition = "2024"
+description = "akhook's rules in JavaScript, run by Xmas.JS"
+
+[dependencies]
+akhook-cond = { path = "../akhook-cond" }
+akhook-core = { path = "../akhook-core" }
+akhook-schema = { path = "../akhook-schema" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+xmas-runtime = { git = "https://github.com/0xfe-project/Xmas.JS", package = "xmas-runtime" }
+quickjs-oxide = { git = "https://github.com/0xfe-project/quickjs-oxide", rev = "2939cf20d85152edbea57873fe1743629f40871f" }
