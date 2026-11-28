@@ -205,7 +205,9 @@ fn rules_are_checked_when_built() {
             id: "r".into(),
             error: CondError::NoSuchChoice {
                 field: "tool.kind".into(),
-                choices: &["read", "edit", "shell", "search", "web", "mcp", "other"],
+                choices: ["read", "edit", "shell", "search", "web", "mcp", "other"]
+                    .map(String::from)
+                    .to_vec(),
                 value: json!("raed"),
             }
         }
@@ -252,14 +254,14 @@ fn rules_are_checked_when_built() {
         .unwrap_err(),
         RuleError::DuplicateId("r".into())
     );
-    let unknown: Result<Vec<Rule>, _> = serde_json::from_value(json!([
-        {"id": "r", "on": "tool.before", "when": {"match": {"field": "file.name", "test": {"eq": "x"}}},
-         "then": {"deny": "no"}}
-    ]));
-    assert!(
-        unknown
-            .unwrap_err()
-            .to_string()
-            .contains("unknown field \"file.name\"")
+    assert_eq!(
+        one(
+            json!({"match": {"field": "file.name", "test": {"eq": "x"}}}),
+            deny
+        ),
+        RuleError::Cond {
+            id: "r".into(),
+            error: CondError::UnknownField("file.name".into())
+        }
     );
 }

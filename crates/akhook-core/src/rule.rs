@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     cond::{Compiled, Cond, CondError},
-    event::{Event, Kind},
+    event::{Event, EventSchema, Kind},
 };
 
 /// A rule: on an event, when its condition holds, then an outcome.
@@ -141,15 +141,15 @@ impl RuleSet {
                         kind: rule.on,
                     });
                 }
-                let compiled =
-                    rule.when
-                        .as_ref()
-                        .map(Cond::compile)
-                        .transpose()
-                        .map_err(|error| RuleError::Cond {
-                            id: rule.id.clone(),
-                            error,
-                        })?;
+                let compiled = rule
+                    .when
+                    .as_ref()
+                    .map(|when| when.compile(&EventSchema))
+                    .transpose()
+                    .map_err(|error| RuleError::Cond {
+                        id: rule.id.clone(),
+                        error,
+                    })?;
                 Ok((rule, compiled))
             })
             .collect::<Result<_, _>>()?;
@@ -157,15 +157,14 @@ impl RuleSet {
     }
 
     pub fn answer(&self, event: &Event) -> Answer {
+        let value = serde_json::to_value(event).expect("events serialize");
         let mut answer = Answer::default();
         let mut hits = Vec::new();
         for (rule, when) in &self.rules {
             if rule.on != event.kind {
                 continue;
             }
-            let holds = when
-                .as_ref()
-                .is_none_or(|when| !when.matching(event).is_empty());
+            let holds = when.as_ref().is_none_or(|when| when.holds(&value));
             if !holds {
                 continue;
             }
