@@ -1,0 +1,17 @@
+{
+  "hook": "PreToolUse",
+  "input": {
+    "cwd": "/tmp",
+    "hook_event_name": "PreToolUse",
+    "permission_mode": "default",
+    "session_id": "s-1",
+    "tool_input": {
+      "content": "x",
+      "file_path": "/tmp/main.rs"
+    },
+    "tool_name": "Write",
+    "tool_use_id": "toolu_1",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": null
+}

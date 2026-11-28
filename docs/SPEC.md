@@ -59,6 +59,5 @@ the schema. All but `akhook-js` and `akhook-host` build for
 
 ## Not built yet
 
-State across events, `ctx.exec`, background `then`, a pool of realms,
-plugins, the broker and CLI, the wasm build of the core for JS hosts, TS
-types generated from Rust, and adapters other than Claude Code's.
+The broker and CLI, the wasm build of the core for JS hosts, TS types
+generated from Rust, and adapters other than Claude Code's.

@@ -1,0 +1,17 @@
+{
+  "hook": "UserPromptSubmit",
+  "input": {
+    "cwd": "/tmp",
+    "hook_event_name": "UserPromptSubmit",
+    "permission_mode": "default",
+    "prompt": "clean up the build directory",
+    "session_id": "s-1",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": {
+    "hookSpecificOutput": {
+      "additionalContext": "the guard plugin is on: destructive commands are refused",
+      "hookEventName": "UserPromptSubmit"
+    }
+  }
+}
