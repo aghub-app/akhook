@@ -1,20 +1,13 @@
 //! The session's hooks: SessionStart, SessionEnd, SubagentStart,
 //! PreCompact, PostCompact and Notification.
 
-use akhook_agent::Output;
-
 use crate::{
     Call,
-    output::Writer,
-    types::{Plain, parse},
+    types::{ContextOutput, Plain},
 };
 
-/// Context where the hook takes it; no decision.
-pub fn session(call: &Call, input: &str) -> Result<Output, String> {
-    let input: Plain = parse(input)?;
-    let answer = (call.rules)(&input.common.event(call)?);
-    let mut out = Writer::new(call.hook);
-    out.no_decision(&answer);
-    out.context(&answer);
-    Ok(out.finish())
+/// Context where the hook takes it.
+pub fn session(call: &Call, input: Plain) -> Result<ContextOutput, String> {
+    let answer = call.ask(&input.common.event(call)?);
+    Ok(ContextOutput::new(call.hook, &answer))
 }

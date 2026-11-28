@@ -1,12 +1,12 @@
 //! Claude Code's own types: what its hooks get on stdin and what they
 //! may print.
 
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use akhook_agent::reason;
+use akhook_schema::{Answer, Decision};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub fn parse<T: DeserializeOwned>(input: &str) -> Result<T, String> {
-    serde_json::from_str(input).map_err(|e| e.to_string())
-}
+use crate::Hook;
 
 /// What every hook gets.
 #[derive(Debug, Deserialize)]
@@ -52,42 +52,22 @@ pub struct Plain {
     pub common: Common,
 }
 
-/// What a hook prints on stdout.
+/// PreToolUse's output.
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct HookOutput {
+pub struct PreToolUseOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub decision: Option<Block>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hook_specific_output: Option<Specific>,
-}
-
-impl HookOutput {
-    pub fn is_empty(&self) -> bool {
-        self.decision.is_none() && self.reason.is_none() && self.hook_specific_output.is_none()
-    }
+    pub hook_specific_output: Option<PreToolUseSpecific>,
 }
 
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Block {
-    Block,
-}
-
-/// `hookSpecificOutput`.
-#[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Specific {
+pub struct PreToolUseSpecific {
     pub hook_event_name: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permission_decision: Option<Permission>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permission_decision_reason: Option<String>,
-    /// PermissionRequest's.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub decision: Option<Verdict>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub additional_context: Option<String>,
 }
@@ -100,7 +80,21 @@ pub enum Permission {
     Deny,
 }
 
-/// A permission request's decision.
+/// PermissionRequest's output.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionRequestOutput {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hook_specific_output: Option<PermissionRequestSpecific>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionRequestSpecific {
+    pub hook_event_name: &'static str,
+    pub decision: Verdict,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Verdict {
     pub behavior: Behavior,
@@ -113,4 +107,69 @@ pub struct Verdict {
 pub enum Behavior {
     Allow,
     Deny,
+}
+
+/// The output of the hooks that block: PostToolUse, UserPromptSubmit,
+/// Stop and SubagentStop.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockOutput {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decision: Option<Block>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hook_specific_output: Option<Context>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Block {
+    Block,
+}
+
+impl BlockOutput {
+    /// A deny blocks, with the reason; context where the hook takes it.
+    pub fn new(hook: &Hook, answer: &Answer) -> Self {
+        let deny = answer.decision == Some(Decision::Deny);
+        Self {
+            decision: deny.then_some(Block::Block),
+            reason: deny.then(|| reason(answer)),
+            hook_specific_output: Context::new(hook, answer),
+        }
+    }
+}
+
+/// The output of the hooks that give context and nothing else.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextOutput {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hook_specific_output: Option<Context>,
+}
+
+impl ContextOutput {
+    pub fn new(hook: &Hook, answer: &Answer) -> Self {
+        Self {
+            hook_specific_output: Context::new(hook, answer),
+        }
+    }
+}
+
+/// `hookSpecificOutput` with context only.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Context {
+    pub hook_event_name: &'static str,
+    pub additional_context: String,
+}
+
+impl Context {
+    /// The answer's context, where the hook takes it.
+    pub fn new(hook: &Hook, answer: &Answer) -> Option<Self> {
+        (hook.context && !answer.context.is_empty()).then(|| Self {
+            hook_event_name: hook.name,
+            additional_context: answer.context.join("\n\n"),
+        })
+    }
 }
