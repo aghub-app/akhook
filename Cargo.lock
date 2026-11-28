@@ -20,6 +20,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "akhook-claude-code"
+version = "0.1.0"
+dependencies = [
+ "akhook-agent",
+ "akhook-core",
+ "akhook-schema",
+ "akhook-std",
+ "serde_json",
+]
+
+[[package]]
 name = "akhook-cond"
 version = "0.1.0"
 dependencies = [
