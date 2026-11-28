@@ -16,16 +16,16 @@ impl Fields for EventFields {
         };
         match name {
             "agent" | "cwd" | "session" | "turn" | "prompt" | "last_message" => {
-                field(name, Type::Text)
+                field(name, Type::String)
             }
-            "tool.name" => field("tool.name", Type::Text),
+            "tool.name" => field("tool.name", Type::String),
             "tool.kind" => field("tool.kind", choice(&ToolKind::ALL)),
-            "tool.input" => field("tool.input", Type::Json),
-            "file.path" => field("tool.files[].path", Type::Text),
+            "tool.input" => field("tool.input", Type::Any),
+            "file.path" => field("tool.files[].path", Type::String),
             "file.action" => field("tool.files[].action", choice(&FileAction::ALL)),
-            "file.added" => field("tool.files[].added", Type::Text),
-            "command.text" => field("tool.command.text", Type::Text),
-            "command.argv" => field("tool.command.argv[]", Type::Words),
+            "file.added" => field("tool.files[].added", Type::String),
+            "command.text" => field("tool.command.text", Type::String),
+            "command.argv" => field("tool.command.argv[]", Type::Array(Box::new(Type::String))),
             _ => {
                 let rest = name.strip_prefix("tool.input.")?;
                 if rest.split('.').any(str::is_empty) {
@@ -36,7 +36,7 @@ impl Fields for EventFields {
                     .fold(Path::parse("tool.input"), |path, key| path.key(key));
                 Some(Field {
                     path,
-                    ty: Type::Json,
+                    ty: Type::Any,
                 })
             }
         }

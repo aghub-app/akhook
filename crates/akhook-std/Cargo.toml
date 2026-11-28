@@ -1,0 +1,12 @@
+[package]
+name = "akhook-std"
+version = "0.1.0"
+edition = "2024"
+description = "akhook's standard tests: eq, one_of, glob, regex, argv"
+
+[dependencies]
+akhook-cond = { path = "../akhook-cond" }
+globset = "0.4"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

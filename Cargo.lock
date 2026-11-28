@@ -23,8 +23,6 @@ dependencies = [
 name = "akhook-cond"
 version = "0.1.0"
 dependencies = [
- "globset",
- "regex",
  "serde",
  "serde_json",
  "thiserror",
@@ -36,6 +34,7 @@ version = "0.1.0"
 dependencies = [
  "akhook-cond",
  "akhook-schema",
+ "akhook-std",
  "garde",
  "serde",
  "serde_json",
@@ -45,6 +44,17 @@ dependencies = [
 name = "akhook-schema"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "akhook-std"
+version = "0.1.0"
+dependencies = [
+ "akhook-cond",
+ "globset",
+ "regex",
  "serde",
  "serde_json",
 ]

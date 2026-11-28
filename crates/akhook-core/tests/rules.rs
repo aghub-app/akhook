@@ -8,7 +8,7 @@ fn rules(rules: Value) -> RuleSet {
 
 fn try_rules(rules: Value) -> Result<RuleSet, garde::Report> {
     let rules: Vec<Rule> = serde_json::from_value(rules).unwrap();
-    RuleSet::new(rules)
+    RuleSet::new(rules, &akhook_std::matchers())
 }
 
 fn tool(tool: Value) -> Event {
@@ -222,7 +222,7 @@ fn every_problem_is_reported_by_where_it_is() {
         .unwrap()
         .clone();
     assert!(
-        regex_error.starts_with("rules[5].when: invalid regex \"(\""),
+        regex_error.starts_with("rules[5].when: regex on prompt: invalid regex \"(\""),
         "{regex_error}"
     );
     found.retain(|p| !p.starts_with("rules[5]"));
@@ -234,9 +234,9 @@ fn every_problem_is_reported_by_where_it_is() {
             "rules[0].then: ask means nothing on \"stop\"",
             "rules[1].then: must not be blank",
             "rules[1].when: unknown field \"file.name\"",
-            "rules[2].when: tool.kind is one of [\"read\", \"edit\", \"shell\", \"search\", \"web\", \"mcp\", \"other\"], never \"raed\"",
-            "rules[3].when: command.argv does not take regex",
-            "rules[4].when: file.path does not take argv",
+            "rules[2].when: eq on tool.kind: \"raed\" is not one of [\"read\", \"edit\", \"shell\", \"search\", \"web\", \"mcp\", \"other\"]",
+            "rules[3].when: regex does not apply to command.argv, which holds an array of strings",
+            "rules[4].when: argv does not apply to file.path, which holds a string",
         ]
     );
 }

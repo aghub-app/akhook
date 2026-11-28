@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use akhook_cond::{Compiled, Cond};
+use akhook_cond::{Compiled, Cond, Matchers};
 use akhook_schema::{Answer, Decision, Event, Hit, Kind};
 use garde::Validate;
 use serde::{Deserialize, Serialize};
@@ -12,6 +12,7 @@ use crate::fields::EventFields;
 /// A rule: on an event, when its condition holds, then an outcome.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
+#[garde(context(Matchers))]
 pub struct Rule {
     #[garde(custom(not_blank))]
     pub id: String,
@@ -82,24 +83,28 @@ impl Outcome {
     }
 }
 
-fn not_blank(value: &str, _: &()) -> garde::Result {
+fn not_blank(value: &str, _: &Matchers) -> garde::Result {
+    blank(value)
+}
+
+fn blank(value: &str) -> garde::Result {
     if value.trim().is_empty() {
         return Err(garde::Error::new("must not be blank"));
     }
     Ok(())
 }
 
-fn compiles(when: &Option<Cond>, _: &()) -> garde::Result {
+fn compiles(when: &Option<Cond>, matchers: &Matchers) -> garde::Result {
     match when {
         Some(when) => when
-            .compile(&EventFields)
+            .compile(&EventFields, matchers)
             .map(drop)
             .map_err(|error| garde::Error::new(error.to_string())),
         None => Ok(()),
     }
 }
 
-fn fits(on: Kind) -> impl FnOnce(&Outcome, &()) -> garde::Result {
+fn fits(on: Kind) -> impl FnOnce(&Outcome, &Matchers) -> garde::Result {
     move |then, _| {
         if !then.fits(on) {
             let on = serde_json::to_value(on).expect("kinds serialize");
@@ -109,9 +114,7 @@ fn fits(on: Kind) -> impl FnOnce(&Outcome, &()) -> garde::Result {
             )));
         }
         match then {
-            Outcome::Deny(text) | Outcome::Ask(text) | Outcome::Context(text) => {
-                not_blank(text, &())
-            }
+            Outcome::Deny(text) | Outcome::Ask(text) | Outcome::Context(text) => blank(text),
             Outcome::Allow => Ok(()),
         }
     }
@@ -119,12 +122,13 @@ fn fits(on: Kind) -> impl FnOnce(&Outcome, &()) -> garde::Result {
 
 /// The rules of a set, checked together.
 #[derive(Validate)]
+#[garde(context(Matchers))]
 struct Rules<'a> {
     #[garde(dive, custom(unique_ids))]
     rules: &'a [Rule],
 }
 
-fn unique_ids(rules: &[Rule], _: &()) -> garde::Result {
+fn unique_ids(rules: &[Rule], _: &Matchers) -> garde::Result {
     let mut ids = HashSet::new();
     match rules.iter().find(|rule| !ids.insert(rule.id.as_str())) {
         Some(rule) => Err(garde::Error::new(format!(
@@ -143,15 +147,16 @@ pub struct RuleSet {
 
 impl RuleSet {
     /// The rules, checked: every problem is in the report, by where it is.
-    pub fn new(rules: Vec<Rule>) -> Result<Self, garde::Report> {
-        Rules { rules: &rules }.validate()?;
+    /// `matchers` are the tests the rules' conditions may run.
+    pub fn new(rules: Vec<Rule>, matchers: &Matchers) -> Result<Self, garde::Report> {
+        Rules { rules: &rules }.validate_with(matchers)?;
         let rules = rules
             .into_iter()
             .map(|rule| {
-                let when = rule
-                    .when
-                    .as_ref()
-                    .map(|when| when.compile(&EventFields).expect("validated rules compile"));
+                let when = rule.when.as_ref().map(|when| {
+                    when.compile(&EventFields, matchers)
+                        .expect("validated rules compile")
+                });
                 (rule, when)
             })
             .collect();

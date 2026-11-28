@@ -1,14 +1,15 @@
 //! A solver for condition trees over JSON values.
 //!
-//! It knows nothing of events. A [`Fields`] names the fields a tree may
-//! read, where each one is in the value and what it holds. A path that goes
-//! through an array with `[]` is matched once per element: the fields a
-//! tree reads through the same array come from the same element, and fields
-//! through different arrays from every pair of elements.
+//! It knows no events and no tests. [`Fields`] name the fields a tree may
+//! read, where each one is in the value and what it holds; [`Matchers`]
+//! are the tests a tree may run on them, by name. A path that goes through
+//! an array with `[]` is matched once per element: the fields a tree reads
+//! through the same array come from the same element, and fields through
+//! different arrays from every pair of elements.
 
-use globset::{GlobBuilder, GlobMatcher};
-use regex::Regex;
-use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, fmt, sync::Arc};
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser::SerializeMap};
 use serde_json::Value;
 
 /// A condition tree.
@@ -27,49 +28,28 @@ pub enum Cond {
     },
 }
 
-/// A test on one field's value.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum Test {
-    /// Equal to the value.
-    Eq(Value),
-    /// Equal to one of the values.
-    OneOf(Vec<Value>),
-    /// A glob: `*` stays within a `/` segment, `**` crosses them.
-    Glob(String),
-    /// A regular expression, found anywhere in the text.
-    Regex(String),
-    /// Words that start with these.
-    Argv(Vec<Word>),
+/// A test by name, with its arguments: `{"glob": "src/**"}`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Test {
+    pub name: String,
+    pub args: Value,
 }
 
-impl Test {
-    fn name(&self) -> &'static str {
-        match self {
-            Self::Eq(_) => "eq",
-            Self::OneOf(_) => "one_of",
-            Self::Glob(_) => "glob",
-            Self::Regex(_) => "regex",
-            Self::Argv(_) => "argv",
-        }
+impl Serialize for Test {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(1))?;
+        map.serialize_entry(&self.name, &self.args)?;
+        map.end()
     }
 }
 
-/// One word of an `argv` test.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum Word {
-    /// Exactly this word.
-    Is(String),
-    /// Any of these words.
-    OneOf { one_of: Vec<String> },
-}
-
-impl Word {
-    fn matches(&self, word: &str) -> bool {
-        match self {
-            Self::Is(expected) => expected == word,
-            Self::OneOf { one_of } => one_of.iter().any(|choice| choice == word),
+impl<'de> Deserialize<'de> for Test {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let map = BTreeMap::<String, Value>::deserialize(deserializer)?;
+        let mut entries = map.into_iter();
+        match (entries.next(), entries.next()) {
+            (Some((name, args)), None) => Ok(Self { name, args }),
+            _ => Err(de::Error::custom("a test is one name with its arguments")),
         }
     }
 }
@@ -86,17 +66,76 @@ pub struct Field {
     pub ty: Type,
 }
 
-/// What a field holds, which decides the tests it takes.
+/// What a field holds, for tests to check they apply to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Type {
-    /// A string: eq, one_of, glob, regex.
-    Text,
-    /// A string from a fixed set: eq and one_of, with values from the set.
+    String,
+    /// A string from a fixed set.
     Choice(Vec<String>),
-    /// Any JSON: eq and one_of on the value, glob and regex on a string.
-    Json,
-    /// An array of strings: argv.
-    Words,
+    Array(Box<Type>),
+    /// Any JSON value.
+    Any,
+}
+
+impl fmt::Display for Type {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::String => f.write_str("a string"),
+            Self::Choice(choices) => write!(f, "one of {choices:?}"),
+            Self::Array(item) => match **item {
+                Self::String => f.write_str("an array of strings"),
+                Self::Choice(ref choices) => write!(f, "an array of strings from {choices:?}"),
+                Self::Array(_) => f.write_str("an array of arrays"),
+                Self::Any => f.write_str("an array"),
+            },
+            Self::Any => f.write_str("any value"),
+        }
+    }
+}
+
+/// A test a tree may run.
+pub trait Matcher: Send + Sync {
+    /// The test, ready to run on a field of the type.
+    fn compile(&self, ty: &Type, args: &Value) -> Result<Box<dyn Check>, TestError>;
+}
+
+/// A compiled test.
+pub trait Check: Send + Sync + fmt::Debug {
+    fn check(&self, value: &Value) -> bool;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TestError {
+    /// The test does not apply to the field's type.
+    #[error("does not apply")]
+    WrongType,
+    #[error("{0}")]
+    Invalid(String),
+}
+
+/// Tests by name.
+#[derive(Default, Clone)]
+pub struct Matchers(BTreeMap<String, Arc<dyn Matcher>>);
+
+impl Matchers {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with(mut self, name: impl Into<String>, matcher: impl Matcher + 'static) -> Self {
+        self.0.insert(name.into(), Arc::new(matcher));
+        self
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
+}
+
+impl fmt::Debug for Matchers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_set().entries(self.names()).finish()
+    }
 }
 
 /// A path into a value: object keys (or array indices), and at most one
@@ -133,20 +172,20 @@ impl Path {
 pub enum CondError {
     #[error("unknown field {0:?}")]
     UnknownField(String),
-    #[error("{field} does not take {test}")]
-    WrongTest { field: String, test: &'static str },
-    #[error("{field} is one of {choices:?}, never {value}")]
-    NoSuchChoice {
+    #[error("unknown test {0:?}")]
+    UnknownTest(String),
+    #[error("{test} does not apply to {field}, which holds {ty}")]
+    WrongType {
         field: String,
-        choices: Vec<String>,
-        value: Value,
+        test: String,
+        ty: Type,
     },
-    #[error("invalid glob {0:?}: {1}")]
-    Glob(String, String),
-    #[error("invalid regex {0:?}: {1}")]
-    Regex(String, String),
-    #[error("argv needs at least one word")]
-    EmptyArgv,
+    #[error("{test} on {field}: {reason}")]
+    Invalid {
+        field: String,
+        test: String,
+        reason: String,
+    },
     #[error("{0}: a path goes through one array at most")]
     NestedEach(String),
 }
@@ -164,7 +203,7 @@ enum Node {
     All(Vec<Node>),
     Any(Vec<Node>),
     Not(Box<Node>),
-    Match(Loc, Check),
+    Match(Loc, Arc<dyn Check>),
 }
 
 /// A field's place: from the root, or from an element of one of the
@@ -175,119 +214,90 @@ struct Loc {
     keys: Vec<String>,
 }
 
-#[derive(Debug, Clone)]
-enum Check {
-    Eq(Value),
-    OneOf(Vec<Value>),
-    Glob(GlobMatcher),
-    Regex(Regex),
-    Argv(Vec<Word>),
-}
-
 impl Cond {
-    pub fn compile(&self, fields: &dyn Fields) -> Result<Compiled, CondError> {
-        let mut arrays = Vec::new();
-        let node = compile(self, fields, &mut arrays)?;
-        Ok(Compiled { node, arrays })
+    pub fn compile(&self, fields: &dyn Fields, matchers: &Matchers) -> Result<Compiled, CondError> {
+        let mut compiler = Compiler {
+            fields,
+            matchers,
+            arrays: Vec::new(),
+        };
+        let node = compiler.node(self)?;
+        Ok(Compiled {
+            node,
+            arrays: compiler.arrays,
+        })
     }
 }
 
-fn compile(
-    cond: &Cond,
-    fields: &dyn Fields,
-    arrays: &mut Vec<Vec<String>>,
-) -> Result<Node, CondError> {
-    let all = |conds: &[Cond], arrays: &mut Vec<Vec<String>>| {
-        conds
-            .iter()
-            .map(|c| compile(c, fields, arrays))
-            .collect::<Result<Vec<_>, _>>()
-    };
-    Ok(match cond {
-        Cond::All(conds) => Node::All(all(conds, arrays)?),
-        Cond::Any(conds) => Node::Any(all(conds, arrays)?),
-        Cond::Not(cond) => Node::Not(Box::new(compile(cond, fields, arrays)?)),
-        Cond::Match { field, test } => {
-            let spec = fields
-                .field(field)
-                .ok_or_else(|| CondError::UnknownField(field.clone()))?;
-            let loc = locate(field, &spec.path, arrays)?;
-            Node::Match(loc, check(field, &spec.ty, test)?)
-        }
-    })
+struct Compiler<'a> {
+    fields: &'a dyn Fields,
+    matchers: &'a Matchers,
+    arrays: Vec<Vec<String>>,
 }
 
-fn locate(field: &str, path: &Path, arrays: &mut Vec<Vec<String>>) -> Result<Loc, CondError> {
-    let mut keys = Vec::new();
-    let mut array = None;
-    for step in &path.0 {
-        match step {
-            Step::Key(key) => keys.push(key.clone()),
-            Step::Each if array.is_some() => return Err(CondError::NestedEach(field.to_owned())),
-            Step::Each => {
-                let prefix = std::mem::take(&mut keys);
-                let index = match arrays.iter().position(|known| *known == prefix) {
-                    Some(index) => index,
-                    None => {
-                        arrays.push(prefix);
-                        arrays.len() - 1
-                    }
-                };
-                array = Some(index);
+impl Compiler<'_> {
+    fn node(&mut self, cond: &Cond) -> Result<Node, CondError> {
+        Ok(match cond {
+            Cond::All(conds) => Node::All(self.nodes(conds)?),
+            Cond::Any(conds) => Node::Any(self.nodes(conds)?),
+            Cond::Not(cond) => Node::Not(Box::new(self.node(cond)?)),
+            Cond::Match { field, test } => {
+                let spec = self
+                    .fields
+                    .field(field)
+                    .ok_or_else(|| CondError::UnknownField(field.clone()))?;
+                let matcher = self
+                    .matchers
+                    .0
+                    .get(&test.name)
+                    .ok_or_else(|| CondError::UnknownTest(test.name.clone()))?;
+                let check = matcher
+                    .compile(&spec.ty, &test.args)
+                    .map_err(|error| match error {
+                        TestError::WrongType => CondError::WrongType {
+                            field: field.clone(),
+                            test: test.name.clone(),
+                            ty: spec.ty.clone(),
+                        },
+                        TestError::Invalid(reason) => CondError::Invalid {
+                            field: field.clone(),
+                            test: test.name.clone(),
+                            reason,
+                        },
+                    })?;
+                Node::Match(self.locate(field, &spec.path)?, Arc::from(check))
+            }
+        })
+    }
+
+    fn nodes(&mut self, conds: &[Cond]) -> Result<Vec<Node>, CondError> {
+        conds.iter().map(|cond| self.node(cond)).collect()
+    }
+
+    fn locate(&mut self, field: &str, path: &Path) -> Result<Loc, CondError> {
+        let mut keys = Vec::new();
+        let mut array = None;
+        for step in &path.0 {
+            match step {
+                Step::Key(key) => keys.push(key.clone()),
+                Step::Each if array.is_some() => {
+                    return Err(CondError::NestedEach(field.to_owned()));
+                }
+                Step::Each => {
+                    let prefix = std::mem::take(&mut keys);
+                    let index = match self.arrays.iter().position(|known| *known == prefix) {
+                        Some(index) => index,
+                        None => {
+                            self.arrays.push(prefix);
+                            self.arrays.len() - 1
+                        }
+                    };
+                    array = Some(index);
+                }
             }
         }
+        Ok(Loc { array, keys })
     }
-    Ok(Loc { array, keys })
-}
-
-fn check(field: &str, ty: &Type, test: &Test) -> Result<Check, CondError> {
-    let takes = match ty {
-        Type::Text | Type::Json => !matches!(test, Test::Argv(_)),
-        Type::Choice(_) => matches!(test, Test::Eq(_) | Test::OneOf(_)),
-        Type::Words => matches!(test, Test::Argv(_)),
-    };
-    if !takes {
-        return Err(CondError::WrongTest {
-            field: field.to_owned(),
-            test: test.name(),
-        });
-    }
-    let choice = |value: &Value| match ty {
-        Type::Choice(choices)
-            if !value
-                .as_str()
-                .is_some_and(|v| choices.iter().any(|c| c == v)) =>
-        {
-            Err(CondError::NoSuchChoice {
-                field: field.to_owned(),
-                choices: choices.clone(),
-                value: value.clone(),
-            })
-        }
-        _ => Ok(()),
-    };
-    Ok(match test {
-        Test::Eq(value) => {
-            choice(value)?;
-            Check::Eq(value.clone())
-        }
-        Test::OneOf(values) => {
-            values.iter().try_for_each(choice)?;
-            Check::OneOf(values.clone())
-        }
-        Test::Glob(pattern) => {
-            let glob = GlobBuilder::new(pattern)
-                .literal_separator(true)
-                .build()
-                .map_err(|e| CondError::Glob(pattern.clone(), e.kind().to_string()))?;
-            Check::Glob(glob.compile_matcher())
-        }
-        Test::Regex(pattern) => Check::Regex(
-            Regex::new(pattern).map_err(|e| CondError::Regex(pattern.clone(), e.to_string()))?,
-        ),
-        Test::Argv(words) if words.is_empty() => return Err(CondError::EmptyArgv),
-        Test::Argv(words) => Check::Argv(words.clone()),
-    })
 }
 
 impl Compiled {
@@ -342,7 +352,7 @@ fn eval(node: &Node, root: &Value, elements: &[&Value]) -> bool {
         Node::Not(node) => !eval(node, root, elements),
         Node::Match(loc, check) => {
             let base = loc.array.map_or(root, |index| elements[index]);
-            walk(base, &loc.keys).is_some_and(|value| passes(check, value))
+            walk(base, &loc.keys).is_some_and(|value| check.check(value))
         }
     }
 }
@@ -356,23 +366,4 @@ fn walk<'a>(mut value: &'a Value, keys: &[String]) -> Option<&'a Value> {
         };
     }
     (!value.is_null()).then_some(value)
-}
-
-fn passes(check: &Check, value: &Value) -> bool {
-    match check {
-        Check::Eq(expected) => expected == value,
-        Check::OneOf(values) => values.contains(value),
-        Check::Glob(glob) => value.as_str().is_some_and(|s| glob.is_match(s)),
-        Check::Regex(regex) => value.as_str().is_some_and(|s| regex.is_match(s)),
-        Check::Argv(words) => match value {
-            Value::Array(argv) => {
-                argv.len() >= words.len()
-                    && words
-                        .iter()
-                        .zip(argv)
-                        .all(|(word, arg)| arg.as_str().is_some_and(|arg| word.matches(arg)))
-            }
-            _ => false,
-        },
-    }
 }
