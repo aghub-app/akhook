@@ -4,7 +4,11 @@
 //! [`Event`] and an [`Answer`] into the agent's own hook output. Running
 //! hooks, reading settings and talking to the broker are someone else's.
 
+mod tools;
+
 use akhook_schema::{Answer, Capabilities, Event};
+
+pub use tools::{Cx, Derived, Kinded, ToolStrategy, Tools};
 
 /// An agent akhook answers.
 pub trait Agent {
@@ -37,4 +41,18 @@ pub enum DecodeError {
     UnknownHook { agent: &'static str, hook: String },
     #[error("invalid {hook} input: {reason}")]
     Invalid { hook: String, reason: String },
+}
+
+/// The rules behind an answer's decision, as one reason for the agent:
+/// `akhook [rule]: reason`, a paragraph each.
+pub fn reason(answer: &Answer) -> String {
+    answer
+        .hits
+        .iter()
+        .map(|hit| match &hit.reason {
+            Some(reason) => format!("akhook [{}]: {reason}", hit.rule),
+            None => format!("akhook [{}]", hit.rule),
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }

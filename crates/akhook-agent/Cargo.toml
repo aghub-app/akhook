@@ -7,3 +7,4 @@ description = "The traits an agent's akhook adapter implements"
 [dependencies]
 akhook-schema = { path = "../akhook-schema" }
 thiserror = "2"
+serde_json = "1"
