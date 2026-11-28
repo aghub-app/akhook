@@ -113,6 +113,7 @@ dependencies = [
  "akhook-js",
  "akhook-schema",
  "akhook-std",
+ "serde",
  "serde_json",
 ]
 

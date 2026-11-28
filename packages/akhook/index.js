@@ -61,6 +61,21 @@ export const defineConfig = (rules) => rules
 
 const thens = new Map()
 
+/// Asks the host: `op` with `args`, as JSON both ways.
+const host = (op, args) => {
+  const settled = JSON.parse(globalThis.__akhook_host(op, JSON.stringify(args)))
+  if ("err" in settled) throw new Error(settled.err)
+  return settled.ok
+}
+
+/// What a `then` function can do besides answering. `call` names the call,
+/// so the host knows which event it is for.
+const ctx = (call) => ({
+  /// Runs a command, in the event's cwd unless told otherwise:
+  /// { code, stdout, stderr }.
+  exec: async (command, args = [], options = {}) => host("exec", { call, command, args, ...options }),
+})
+
 /// The runtime's side: rules as data, and calls into what stayed in JS.
 globalThis.__akhook = {
   load(rules) {
@@ -79,8 +94,8 @@ globalThis.__akhook = {
       matchers: [...matchers.keys()],
     }
   },
-  async then(id, event, matches) {
-    const outcome = await thens.get(id)(event, matches, {})
+  async then(id, event, matches, call) {
+    const outcome = await thens.get(id)(event, matches, ctx(call))
     return outcome === undefined ? [] : [outcome].flat()
   },
   async matcher(name, value, args) {

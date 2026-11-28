@@ -11,7 +11,8 @@ akhook-core = { path = "../akhook-core" }
 akhook-js = { path = "../akhook-js" }
 akhook-schema = { path = "../akhook-schema" }
 akhook-std = { path = "../akhook-std" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [dev-dependencies]
 akhook-claude-code = { path = "../akhook-claude-code" }
-serde_json = "1"

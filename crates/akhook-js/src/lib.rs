@@ -1,13 +1,14 @@
 //! akhook's rules in JavaScript, run by Xmas.JS: a config module loaded into
 //! a realm, and what it left in JS (`then` functions, matchers) called with
-//! the contract's data, as JSON.
+//! the contract's data, as JSON. What JS asks of the host (`ctx.exec`,
+//! `ctx.state`) goes through one function the host gives: [`HostFn`].
 
 use std::path::Path;
 
 use akhook_cond::Call;
 use akhook_core::{Outcome, Rule};
 use akhook_schema::Event;
-use quickjs_oxide::engine::api::core::Value;
+use quickjs_oxide::engine::api::core::{RuntimeError, Scope, Value};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Map;
 use xmas_runtime::{driver::Driver, entry, host::Host};
@@ -19,35 +20,43 @@ pub struct Loaded {
     pub matchers: Vec<String>,
 }
 
+/// What JS asks of the host: an operation (`exec`, `state`) and its
+/// arguments, answered with a value or an error.
+pub type HostFn = dyn Fn(&str, serde_json::Value) -> Result<serde_json::Value, String>;
+
 /// One realm with a config loaded.
 pub struct Js {
     driver: Driver,
 }
 
 impl Js {
-    pub fn load(config: &Path) -> Result<(Self, Loaded), String> {
+    pub fn load(config: &Path, host: Box<HostFn>) -> Result<(Self, Loaded), String> {
         let path = config
             .canonicalize()
             .map_err(|e| format!("{}: {e}", config.display()))?;
         let mut driver = entry::realm(Host::new(), "")?;
+        install(&mut driver, host)?;
         entry::evaluate_file(&mut driver, &path)?;
         let mut js = Self { driver };
         let loaded = js.call("__akhook.load(__xmas_entry.default)")?;
         Ok((js, loaded))
     }
 
-    /// The outcomes of a rule's `then` function.
+    /// The outcomes of a rule's `then` function. `call` names this call in
+    /// what it asks of the host.
     pub fn then(
         &mut self,
         rule: &str,
         event: &Event,
         matches: &[Map<String, serde_json::Value>],
+        call: &str,
     ) -> Result<Vec<Outcome>, String> {
         self.call(&format!(
-            "__akhook.then({}, {}, {})",
+            "__akhook.then({}, {}, {}, {})",
             json(&rule),
             json(event),
-            json(&matches)
+            json(&matches),
+            json(&call)
         ))
     }
 
@@ -78,6 +87,32 @@ impl Js {
             Settled::Err(error) => Err(error),
         }
     }
+}
+
+/// `__akhook_host(op, args)`: JSON in, `{"ok": ...}` or `{"err": ...}` out.
+fn install(driver: &mut Driver, host: Box<HostFn>) -> Result<(), String> {
+    let global = driver
+        .context()
+        .global_object()
+        .map_err(|e| format!("global: {e}"))?;
+    driver
+        .context()
+        .define_function(
+            &global,
+            "__akhook_host",
+            2,
+            move |_: &mut Scope<'_>, op: String, args: String| -> Result<String, RuntimeError> {
+                let settled = serde_json::from_str(&args)
+                    .map_err(|e| e.to_string())
+                    .and_then(|args| host(&op, args));
+                Ok(match settled {
+                    Ok(value) => json(&serde_json::json!({ "ok": value })),
+                    Err(error) => json(&serde_json::json!({ "err": error })),
+                })
+            },
+        )
+        .map_err(|e| format!("install __akhook_host: {e}"))?;
+    Ok(())
 }
 
 #[derive(Deserialize)]

@@ -21,9 +21,12 @@ fn examples() {
         for case in fs::read_dir(dir.join("cases")).unwrap() {
             let path = case.unwrap().path();
             let case: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-            let output = host
-                .hook(case["hook"].as_str().unwrap(), &case["input"].to_string())
-                .unwrap();
+            // `{{example}}` in an input is the example's directory.
+            let input = case["input"].to_string().replace(
+                "{{example}}",
+                &dir.canonicalize().unwrap().display().to_string(),
+            );
+            let output = host.hook(case["hook"].as_str().unwrap(), &input).unwrap();
             let stdout = if output.stdout.is_empty() {
                 Value::Null
             } else {
