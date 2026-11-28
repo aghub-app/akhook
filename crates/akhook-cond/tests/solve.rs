@@ -1,6 +1,6 @@
 //! The solver alone, on its own schema: it knows no events.
 
-use akhook_core::cond::{Cond, Field, Path, Schema, Type};
+use akhook_cond::{Cond, Field, Path, Schema, Type};
 use serde_json::{Value, json};
 
 struct Orders;

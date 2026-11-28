@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::cond::{Field, Path, Schema, Type};
+use akhook_cond::{Field, Path, Schema, Type};
 
 /// A moment in an agent's life that rules can answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

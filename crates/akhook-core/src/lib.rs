@@ -2,10 +2,9 @@
 //! event; it reads no files, runs no processes and no JavaScript, so it
 //! builds for wasm as well as natively.
 
-pub mod cond;
 mod event;
 mod rule;
 
-pub use cond::{Cond, CondError};
+pub use akhook_cond::{Cond, CondError};
 pub use event::{Command, Event, EventSchema, File, FileAction, Kind, Tool, ToolKind};
 pub use rule::{Answer, Decision, Hit, Outcome, Rule, RuleError, RuleSet};

@@ -4,10 +4,9 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    cond::{Compiled, Cond, CondError},
-    event::{Event, EventSchema, Kind},
-};
+use akhook_cond::{Compiled, Cond, CondError};
+
+use crate::event::{Event, EventSchema, Kind};
 
 /// A rule: on an event, when its condition holds, then an outcome.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

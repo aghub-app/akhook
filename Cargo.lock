@@ -12,11 +12,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "akhook-core"
+name = "akhook-cond"
 version = "0.1.0"
 dependencies = [
  "globset",
  "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "akhook-core"
+version = "0.1.0"
+dependencies = [
+ "akhook-cond",
  "serde",
  "serde_json",
  "thiserror",
