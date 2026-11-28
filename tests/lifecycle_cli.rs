@@ -1,5 +1,4 @@
-//! Tool-call rules on any agent, ADK agents, and lifecycle rules
-//! (prompt_submit, stop).
+//! Tool-call rules on any agent, and lifecycle rules (prompt_submit, stop).
 
 use std::{
     fs,
@@ -22,7 +21,8 @@ impl Env {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("akhook-adk-{}-{nonce}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("akhook-lifecycle-{}-{nonce}", std::process::id()));
         fs::create_dir(&root).unwrap();
         let root = root.canonicalize().unwrap();
         fs::write(root.join(".akhook.yml"), project).unwrap();
@@ -123,7 +123,7 @@ rules:
 #[test]
 fn tool_call_rules_match_any_agents_tools_by_name_and_arguments() {
     let env = Env::new(TOOL_RULES);
-    for agent in ["claude", "codex", "adk"] {
+    for agent in ["claude", "codex"] {
         let (decision, reason) = env
             .call(agent, "mcp__github__delete_repo", json!({"repo": "prod"}))
             .unwrap();
@@ -146,7 +146,7 @@ fn shell_tools_make_a_hosts_own_tool_a_shell_command() {
     let env = Env::new(TOOL_RULES);
     let (decision, reason) = env
         .call(
-            "adk",
+            "claude",
             "run_shell",
             json!({"command": "git push --force origin main"}),
         )
@@ -154,20 +154,9 @@ fn shell_tools_make_a_hosts_own_tool_a_shell_command() {
     assert_eq!(decision, "deny");
     assert!(reason.contains("no-force-push"));
     assert!(
-        env.call("adk", "run_shell", json!({"command": "git push"}))
+        env.call("claude", "run_shell", json!({"command": "git push"}))
             .is_none()
     );
-}
-
-#[test]
-fn adk_asks_through_one_time_approvals() {
-    let env = Env::new(TOOL_RULES);
-    let (decision, reason) = env.call("adk", "deploy", json!({"to": "prod"})).unwrap();
-    assert_eq!(decision, "deny");
-    assert!(reason.contains("akhook approval grant"));
-    // Claude Code asks the user itself.
-    let (decision, _) = env.call("claude", "deploy", json!({"to": "prod"})).unwrap();
-    assert_eq!(decision, "ask");
 }
 
 #[test]
@@ -189,7 +178,7 @@ esac"#,
         ),
     )
     .unwrap();
-    for agent in ["claude", "codex", "adk"] {
+    for agent in ["claude", "codex"] {
         let output = env.lifecycle(
             agent,
             "prompt_submit",
@@ -286,7 +275,7 @@ fn a_plugins_config_brings_its_lifecycle_rules() {
     )
     .unwrap();
     let output = env.lifecycle(
-        "adk",
+        "claude",
         "prompt_submit",
         json!({"prompt": "hi"}),
         &[("AKHOOK_ADDITIONAL_CONFIG_PATH", &plugin)],
