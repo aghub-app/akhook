@@ -17,7 +17,7 @@ use thiserror::Error;
 
 use crate::{
     config::{ArgvItem, CheckSpec, CommandSpec, LoadedConfig, RuleAction, RuleEvent},
-    model::{Candidate, Decision, FileAction, RuleHit, ToolAttempt},
+    model::{Candidate, FileAction, RuleHit, ToolAttempt},
     shell,
 };
 
@@ -245,7 +245,13 @@ impl RuleSet {
         candidates
     }
 
-    pub fn evaluate(&self, attempt: &ToolAttempt) -> Result<Decision, RuleError> {
+    #[cfg(test)]
+    pub fn evaluate(&self, attempt: &ToolAttempt) -> Result<crate::model::Decision, RuleError> {
+        self.hits(attempt).map(crate::model::Decision::from_hits)
+    }
+
+    /// The rules the attempt hits, each once.
+    pub fn hits(&self, attempt: &ToolAttempt) -> Result<Vec<RuleHit>, RuleError> {
         let mut hits = Vec::new();
         let mut seen = BTreeSet::new();
         let candidates = self.candidates(attempt);
@@ -281,7 +287,7 @@ impl RuleSet {
                 break;
             }
         }
-        Ok(Decision::from_hits(hits))
+        Ok(hits)
     }
 
     /// Runs the event's lifecycle rules, in order, and returns the context
@@ -561,7 +567,7 @@ fn run_command(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{config::LoadedConfig, preset};
+    use crate::{config::LoadedConfig, model::Decision, preset};
 
     #[test]
     fn complete_omp_preset_compiles_and_matches_regex_and_ast() {
@@ -571,6 +577,7 @@ mod tests {
             rules: preset::omp_rules().unwrap(),
             ask_instruction: None,
             shell_tools: BTreeMap::new(),
+            plugins: Vec::new(),
         })
         .unwrap();
         let attempt = |path: &str, text: &str| ToolAttempt {

@@ -1,10 +1,16 @@
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
-use super::{Agent, attempt, cwd, deny, event, field, resolve, settings_path, tool_call};
-use crate::model::{Candidate, FileAction, ToolAttempt};
+use super::{Agent, attempt, cwd, field, resolve, settings_path, tool_call};
+use crate::{
+    event::Event,
+    model::{Candidate, FileAction, ToolAttempt},
+};
 
 pub struct Codex;
 
@@ -17,35 +23,148 @@ impl Agent for Codex {
         settings_path(global, root, ".codex", "hooks.json")
     }
 
-    fn decode(&self, input: &str) -> Result<Option<ToolAttempt>> {
-        let value = event(input)?;
-        let tool = field(&value, "tool_name")?;
-        let cwd = cwd(&value)?;
-        let call = tool_call(&value)?;
-        if !matches!(tool, "Bash" | "apply_patch") {
-            return Ok(Some(attempt(&value, cwd, vec![call])));
-        }
-        let payload = value.get("tool_input").context("missing tool_input")?;
-        let mut candidates = match tool {
-            "Bash" => vec![Candidate::ShellExec {
-                command: field(payload, "command")?.into(),
-            }],
-            "apply_patch" => parse_patch(field(payload, "command")?, &cwd)?,
-            _ => unreachable!(),
-        };
-        candidates.push(call);
-        Ok(Some(attempt(&value, cwd, candidates)))
+    fn events(&self) -> &'static [Event] {
+        &[
+            Event::PreToolUse,
+            Event::PostToolUse,
+            Event::PermissionRequest,
+            Event::UserPromptSubmit,
+            Event::Stop,
+            Event::SubagentStart,
+            Event::SubagentStop,
+            Event::SessionStart,
+            Event::SessionEnd,
+            Event::PreCompact,
+            Event::PostCompact,
+        ]
     }
 
-    fn deny_json(&self, reason: &str) -> Value {
-        deny(reason)
+    fn decode(&self, value: &Value) -> Result<Option<ToolAttempt>> {
+        decode(value).map(Some)
     }
 
     // Codex parses `ask` but runs the tool anyway, so asks go through
     // one-time approvals instead.
-    fn ask_json(&self, _reason: &str) -> Option<Value> {
-        None
+    fn can_ask(&self) -> bool {
+        false
     }
+
+    /// Codex reports file edits as apply_patch and lets matchers name them
+    /// Edit or Write.
+    fn tool_aliases(&self, tool: &str) -> &'static [&'static str] {
+        match tool {
+            "apply_patch" => &["Edit", "Write"],
+            _ => &[],
+        }
+    }
+
+    fn regex_matchers(&self) -> bool {
+        true
+    }
+
+    fn default_timeout(&self, event: Event) -> Duration {
+        match event {
+            Event::SessionEnd => Duration::from_secs(1),
+            _ => Duration::from_secs(600),
+        }
+    }
+
+    /// Codex allows SessionEnd hooks three seconds at most.
+    fn registration_timeout(&self, event: Event) -> u64 {
+        match event {
+            Event::SessionEnd => 3,
+            _ => 600,
+        }
+    }
+
+    /// Codex marks a hook failed when its output has a field the event does
+    /// not take, so those are dropped here, and reported.
+    fn encode(
+        &self,
+        event: Event,
+        _input: &Value,
+        mut output: Map<String, Value>,
+    ) -> Option<Value> {
+        const COMMON: &[&str] = &["continue", "stopReason", "systemMessage", "suppressOutput"];
+        let (top, specific): (&[&str], &[&str]) = match event {
+            Event::PreToolUse => (
+                &[],
+                &[
+                    "permissionDecision",
+                    "permissionDecisionReason",
+                    "additionalContext",
+                    "updatedInput",
+                ],
+            ),
+            Event::PermissionRequest => (&[], &["decision"]),
+            Event::PostToolUse => (
+                &["decision", "reason", "continue", "stopReason"],
+                &["additionalContext"],
+            ),
+            Event::UserPromptSubmit => (&["decision", "reason"], &["additionalContext"]),
+            Event::Stop | Event::SubagentStop => (&["decision", "reason"], &[]),
+            Event::SessionStart => (&[], &["additionalContext"]),
+            Event::SubagentStart => (&["systemMessage"], &["additionalContext"]),
+            _ => (&[], &[]),
+        };
+        let common = !matches!(
+            event,
+            Event::PreToolUse
+                | Event::PermissionRequest
+                | Event::PostToolUse
+                | Event::SubagentStart
+        );
+        let mut dropped = Vec::new();
+        output.retain(|key, _| {
+            let keep = key == "hookSpecificOutput"
+                || top.contains(&key.as_str())
+                || (common && COMMON.contains(&key.as_str()));
+            if !keep {
+                dropped.push(key.clone());
+            }
+            keep
+        });
+        if let Some(Value::Object(inner)) = output.get_mut("hookSpecificOutput") {
+            inner.retain(|key, _| {
+                let keep = key == "hookEventName" || specific.contains(&key.as_str());
+                if !keep {
+                    dropped.push(format!("hookSpecificOutput.{key}"));
+                }
+                keep
+            });
+            if inner.len() == 1 {
+                output.remove("hookSpecificOutput");
+            }
+        }
+        if !dropped.is_empty() {
+            eprintln!(
+                "akhook: Codex does not take {} on {}; dropped",
+                dropped.join(", "),
+                event.name()
+            );
+        }
+        (!output.is_empty()).then_some(Value::Object(output))
+    }
+}
+
+/// Candidates of a tool call with Codex's tools: Bash and apply_patch.
+pub fn decode(value: &Value) -> Result<ToolAttempt> {
+    let tool = field(value, "tool_name")?;
+    let cwd = cwd(value)?;
+    let call = tool_call(value)?;
+    if !matches!(tool, "Bash" | "apply_patch") {
+        return Ok(attempt(value, cwd, vec![call]));
+    }
+    let payload = value.get("tool_input").context("missing tool_input")?;
+    let mut candidates = match tool {
+        "Bash" => vec![Candidate::ShellExec {
+            command: field(payload, "command")?.into(),
+        }],
+        "apply_patch" => parse_patch(field(payload, "command")?, &cwd)?,
+        _ => unreachable!(),
+    };
+    candidates.push(call);
+    Ok(attempt(value, cwd, candidates))
 }
 
 fn parse_patch(command: &str, cwd: &Path) -> Result<Vec<Candidate>> {

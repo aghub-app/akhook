@@ -9,8 +9,9 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
 use crate::{
-    agents::{Agent, AgentKind, HOOKS, hook_command},
+    agents::{Agent, AgentKind, OpenCode, hook_command, opencode},
     config,
+    event::Event,
 };
 
 const EMPTY_CONFIG: &str = "version: 1\npresets: []\nrules: []\n";
@@ -46,7 +47,11 @@ pub fn run(global: bool, mut agents: Vec<AgentKind>, cwd: &Path) -> Result<()> {
             );
             continue;
         }
-        install(&settings, agent)?;
+        if kind == AgentKind::OpenCode {
+            install_plugin(&settings)?;
+        } else {
+            install(&settings, agent)?;
+        }
         println!("{}: {}", agent.name(), settings.display());
     }
     println!("rules: {}", config_path.display());
@@ -54,17 +59,27 @@ pub fn run(global: bool, mut agents: Vec<AgentKind>, cwd: &Path) -> Result<()> {
 }
 
 fn choose_agents() -> Result<Vec<AgentKind>> {
-    println!("Install hooks for: 1) Claude Code  2) Codex  3) Both");
-    print!("Selection [3]: ");
+    println!(
+        "Install hooks for: 1) Claude Code  2) Codex  3) OpenCode  (several: 1,3; all: Enter)"
+    );
+    print!("Selection [1,2,3]: ");
     io::stdout().flush()?;
     let mut answer = String::new();
     io::stdin().read_line(&mut answer)?;
-    match answer.trim() {
-        "" | "3" => Ok(vec![AgentKind::Claude, AgentKind::Codex]),
-        "1" => Ok(vec![AgentKind::Claude]),
-        "2" => Ok(vec![AgentKind::Codex]),
-        _ => bail!("invalid selection"),
+    let all = [AgentKind::Claude, AgentKind::Codex, AgentKind::OpenCode];
+    if answer.trim().is_empty() {
+        return Ok(all.to_vec());
     }
+    answer
+        .split([',', ' '])
+        .filter(|choice| !choice.is_empty())
+        .map(|choice| match choice.trim() {
+            "1" => Ok(AgentKind::Claude),
+            "2" => Ok(AgentKind::Codex),
+            "3" => Ok(AgentKind::OpenCode),
+            _ => bail!("invalid selection {choice}"),
+        })
+        .collect()
 }
 
 fn read_settings(path: &Path) -> Result<Value> {
@@ -99,23 +114,37 @@ fn runs(group: &Value, command: &str) -> bool {
 }
 
 fn registered(path: &Path, agent: &dyn Agent) -> Result<bool> {
+    if agent.name() == OpenCode.name() {
+        return Ok(path.exists());
+    }
     Ok(has_command(
         &read_settings(path)?,
         "PreToolUse",
-        &hook_command(agent, "pre_tool_use"),
+        &hook_command(agent, Event::PreToolUse),
     ))
 }
 
-/// Registers akhook for each hook it handles (`HOOKS`). Tool calls are
-/// registered without a matcher: the agent hands akhook all of them and the
-/// adapter decides what it makes of each, so supporting a new tool needs no
-/// new registration. An earlier registration limited by a matcher is widened
-/// in place.
+/// OpenCode runs akhook through a plugin; an older copy is replaced.
+fn install_plugin(path: &Path) -> Result<()> {
+    if opencode::check_plugin(path)? {
+        return Ok(());
+    }
+    fs::create_dir_all(path.parent().context("plugin has no parent")?)?;
+    fs::write(path, opencode::PLUGIN).with_context(|| format!("writing {}", path.display()))
+}
+
+/// Registers akhook for each event of the agent, with a timeout long enough
+/// for the plugin hooks it runs. Tool calls are registered without a
+/// matcher: the agent hands akhook all of them and the adapter decides what
+/// it makes of each, so supporting a new tool needs no new registration. An
+/// earlier registration limited by a matcher is widened in place.
 fn install(path: &Path, agent: &dyn Agent) -> Result<()> {
     let mut value = read_settings(path)?;
     let mut changed = false;
-    for (event, action) in HOOKS {
-        let command = hook_command(agent, action);
+    for &kind in agent.events() {
+        let event = kind.name();
+        let command = hook_command(agent, kind);
+        let timeout = agent.registration_timeout(kind);
         let registered = has_command(&value, event, &command);
         let object = value.as_object_mut().expect("validated object");
         let hooks = object.entry("hooks").or_insert_with(|| json!({}));
@@ -126,13 +155,26 @@ fn install(path: &Path, agent: &dyn Agent) -> Result<()> {
             .with_context(|| format!("hooks.{event} must be an array"))?;
         if registered {
             for group in groups.iter_mut().filter(|group| runs(group, &command)) {
-                if let Some(group) = group.as_object_mut() {
-                    changed |= group.remove("matcher").is_some();
+                let Some(group) = group.as_object_mut() else {
+                    continue;
+                };
+                changed |= group.remove("matcher").is_some();
+                for hook in group
+                    .get_mut("hooks")
+                    .and_then(Value::as_array_mut)
+                    .into_iter()
+                    .flatten()
+                    .filter(|hook| hook.get("command").and_then(Value::as_str) == Some(&command))
+                {
+                    if hook.get("timeout") != Some(&json!(timeout)) {
+                        hook["timeout"] = json!(timeout);
+                        changed = true;
+                    }
                 }
             }
         } else {
             groups.push(json!({
-                "hooks": [{"type": "command", "command": command}]
+                "hooks": [{"type": "command", "command": command, "timeout": timeout}]
             }));
             changed = true;
         }
@@ -169,8 +211,12 @@ mod tests {
         );
         assert!(has_command(&settings, "PreToolUse", "other"));
         let codex = AgentKind::Codex.adapter();
-        for (event, action) in HOOKS {
-            assert!(has_command(&settings, event, &hook_command(codex, action)));
+        for &event in codex.events() {
+            assert!(has_command(
+                &settings,
+                event.name(),
+                &hook_command(codex, event)
+            ));
         }
         // Every tool call reaches akhook.
         assert!(settings.pointer("/hooks/PreToolUse/1/matcher").is_none());
@@ -186,7 +232,7 @@ mod tests {
     fn widens_a_registration_limited_by_a_matcher() {
         let path =
             std::env::temp_dir().join(format!("akhook-init-old-{}.json", std::process::id()));
-        let command = hook_command(AgentKind::Claude.adapter(), "pre_tool_use");
+        let command = hook_command(AgentKind::Claude.adapter(), Event::PreToolUse);
         fs::write(
             &path,
             json!({"hooks": {"PreToolUse": [

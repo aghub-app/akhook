@@ -1,6 +1,6 @@
 # akhook 架构与接口
 
-akhook 是一个 Rust CLI：项目在根目录用 `.akhook.yml` 定义规则，由 Claude Code、Codex 和 ADK agent 的 hook 调用同一个规则引擎。它在工具执行前检查完整调用，命中时拒绝调用，并把规则提示交给 agent；也在用户提交 prompt 和 agent 结束一轮时运行规则里的命令（生命周期规则），由命令给这一轮补充上下文。原始 TTSR 的生成中断与重试需要控制模型循环，现有 agent hooks 无法提供；见 [TTSR 参考](ttsr.md) 和 [hook 能力](agent-hooks.md)。
+akhook 是一个 Rust CLI：项目在根目录用 `.akhook.yml` 定义规则，由 Claude Code 和 Codex 的 hook 调用同一个规则引擎。它在工具执行前检查完整调用，命中时拒绝调用，并把规则提示交给 agent；也在用户提交 prompt 和 agent 结束一轮时运行规则里的命令（生命周期规则），由命令给这一轮补充上下文。原始 TTSR 的生成中断与重试需要控制模型循环，现有 agent hooks 无法提供；见 [TTSR 参考](ttsr.md) 和 [hook 能力](agent-hooks.md)。
 
 ## CLI 与配置位置
 
@@ -16,13 +16,12 @@ akhook approval grant <id>          # 用户同意后放行该调用一次
 
 所有命令都接受可重复的 `--add-config-path <PATH>`，也读取环境变量 `AKHOOK_ADDITIONAL_CONFIG_PATH`（按系统路径列表分隔）；见下文“附加配置”。
 
-`agent` 为 `claude`、`codex` 或 `adk`。`init` 要求 `akhook` 已在 `PATH` 上，因为登记的命令直接使用这个名字。它在 agent 的现有设置中合并 akhook 登记：`PreToolUse`、`UserPromptSubmit` 和 `Stop` 各一条（`akhook <agent> hook pre_tool_use|prompt_submit|stop`），重复运行不重复添加，也不改动其他 hook。没有生命周期规则时后两条什么也不做。工具调用的登记不带 `matcher`，每次工具调用都交给 akhook，由 adapter 决定怎么处理；这样 akhook 支持新的工具时不需要重新登记。早期版本登记时带的 matcher，重新运行 `init` 会去掉：
+`agent` 为 `claude`、`codex` 或 `opencode`。`init` 要求 `akhook` 已在 `PATH` 上，因为登记的命令直接使用这个名字。它在 agent 的现有设置中合并 akhook 登记：`PreToolUse`、`UserPromptSubmit` 和 `Stop` 各一条（`akhook <agent> hook pre_tool_use|prompt_submit|stop`），重复运行不重复添加，也不改动其他 hook。没有生命周期规则时后两条什么也不做。工具调用的登记不带 `matcher`，每次工具调用都交给 akhook，由 adapter 决定怎么处理；这样 akhook 支持新的工具时不需要重新登记。早期版本登记时带的 matcher，重新运行 `init` 会去掉：
 
 | agent | 项目登记 | 用户登记 |
 |---|---|---|
 | Claude Code | `.claude/settings.json` | `~/.claude/settings.json` |
 | Codex | `.codex/hooks.json` | `~/.codex/hooks.json` |
-| ADK | 无：宿主在代码里注册回调，见下文 [ADK](#adk) | 无 |
 
 若选中的 agent 已全局登记，项目 `init` 只创建 `.akhook.yml`，避免同一次工具调用运行两遍。用户级规则配置位于操作系统标准配置目录下的 `akhook/akhook.yml`；CLI 显示实际路径。运行时从 hook 事件的 `cwd` 向上查找最近的 `.akhook.yml`，再与用户级配置合并。**全局 hook 登记**决定哪些项目调用 akhook；**全局规则**决定这些项目默认应用什么规则。
 
@@ -145,28 +144,11 @@ rules:
 
 `prompt_submit` 的命令可以在 stdout 输出 `{"context":"..."}`，各条规则的上下文合起来作为这一轮的附加上下文（`UserPromptSubmit` 的 `additionalContext`）；没有输出就是不补充。`stop` 的输出被忽略。与工具规则相反，生命周期规则从不挡住 agent：命令出错、超时、输出无效或配置无效时，akhook 在 stderr 报告原因、什么都不输出，这一轮照常进行。
 
-插件可以随自己带一份配置，宿主把它加进 `AKHOOK_ADDITIONAL_CONFIG_PATH`：插件的 hook 就只声明一次，Claude Code、Codex 和 ADK 都能运行。
-
-## ADK
-
-[ADK](https://adk.dev)（Agent Development Kit）是库，没有 hook 配置，也没有自己的事件格式：宿主在代码里给 agent 注册回调。akhook 为它采用 Claude Code 的 hook 格式（Codex 也用这个格式），`akhook adk hook <action>` 的输入输出与 Claude Code 相同。ADK 的工具都是宿主的，所以每次调用只产生 `tool_call` 候选，shell 类工具由配置的 `shell_tools` 指明。回调里没有人可问，`ask` 规则与 Codex 一样走一次性授权。
-
-Go 宿主用 `go/adk`（模块 `github.com/aghub-app/akhook/go/adk`）：
-
-```go
-hooks := adk.New(workspace)          // agent 的工作目录，从这里找 .akhook.yml
-config := llmagent.Config{Name: "agent", Model: model, Tools: tools}
-hooks.Install(&config)               // 追加回调，不影响已有的
-agent, err := llmagent.New(config)
-```
-
-- 工具调用前（`BeforeToolCallback`）运行 `pre_tool_use`。被拒绝的调用不执行，模型收到的工具结果是 `{"error": 原因}`；akhook 无法运行时同样不执行。
-- 一次 invocation 开始时（`BeforeAgentCallback`）以用户消息运行 `prompt_submit`，`turn_id` 是 invocation ID；补充的上下文追加到这次 invocation 每个模型请求的 system instruction（`BeforeModelCallback`）。
-- 结束时（`AfterAgentCallback`）以最后一条模型回复运行 `stop`。
+插件可以随自己带一份配置，宿主把它加进 `AKHOOK_ADDITIONAL_CONFIG_PATH`：插件的 hook 就只声明一次，Claude Code 和 Codex 都能运行。
 
 ## Rust 规则接口
 
-运行路径为 `main.rs`（CLI）→ `agents/claude.rs`、`agents/codex.rs` 或 `agents/adk.rs`（各自实现 `Agent` trait，负责 hook JSON 与文件变更解析）→ `config.rs`/`preset.rs`（规则来源与合并）→ `rules.rs`（匹配和外部检查）→ 对应 agent adapter（决策编码）。`agents/mod.rs` 只定义 trait 和共享的协议辅助函数；规范化的操作和决策类型放在 `model.rs`。agent adapter 不读取规则细节，规则引擎不解析 agent 的原始 JSON。
+运行路径为 `main.rs`（CLI）→ `agents/claude.rs`、`agents/codex.rs` 或 `agents/opencode.rs`（各自实现 `Agent` trait，负责 hook JSON 与文件变更解析）→ `config.rs`/`preset.rs`（规则来源与合并）→ `rules.rs`（匹配和外部检查）→ 对应 agent adapter（决策编码）。`agents/mod.rs` 只定义 trait 和共享的协议辅助函数；规范化的操作和决策类型放在 `model.rs`。agent adapter 不读取规则细节，规则引擎不解析 agent 的原始 JSON。
 
 ```rust
 struct ToolAttempt {

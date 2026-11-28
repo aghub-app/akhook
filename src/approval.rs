@@ -156,7 +156,7 @@ fn take_grant(path: &Path) -> Result<bool> {
     Ok(now().as_secs() < grant.expires_at)
 }
 
-fn state_dir() -> Result<PathBuf> {
+pub fn state_dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os(STATE_DIR_ENV).filter(|dir| !dir.is_empty()) {
         return Ok(PathBuf::from(dir));
     }

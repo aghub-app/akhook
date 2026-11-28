@@ -27,6 +27,59 @@ pub struct Config {
     /// the command: their calls are `shell_exec` candidates too.
     #[serde(default)]
     pub shell_tools: BTreeMap<String, String>,
+    /// Agent plugins whose hooks akhook runs.
+    #[serde(default)]
+    pub plugins: Vec<PluginSpec>,
+}
+
+/// Where a plugin comes from: a directory, or a Git repository pinned to a
+/// commit, optionally a directory inside it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginSpec {
+    pub dir: Option<PathBuf>,
+    pub git: Option<String>,
+    pub rev: Option<String>,
+    pub path: Option<PathBuf>,
+}
+
+/// A plugin entry with its paths resolved against its config's directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginSource {
+    Dir(PathBuf),
+    Git {
+        url: String,
+        rev: String,
+        path: Option<PathBuf>,
+    },
+}
+
+impl PluginSpec {
+    fn resolve(self, base: &Path) -> Result<PluginSource> {
+        match (self.dir, self.git, self.rev, self.path) {
+            (Some(dir), None, None, None) => Ok(PluginSource::Dir(base.join(dir))),
+            (None, Some(url), Some(rev), path) => {
+                let full = matches!(rev.len(), 40 | 64)
+                    && rev
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase());
+                if !full {
+                    bail!("plugin {url}: rev must be a full lowercase commit SHA, not {rev:?}");
+                }
+                if let Some(path) = &path
+                    && (path.is_absolute()
+                        || path
+                            .components()
+                            .any(|part| !matches!(part, std::path::Component::Normal(_))))
+                {
+                    bail!("plugin {url}: path must be relative, inside the repository");
+                }
+                Ok(PluginSource::Git { url, rev, path })
+            }
+            (None, Some(url), None, _) => bail!("plugin {url}: git needs rev, a full commit SHA"),
+            _ => bail!("a plugin takes either dir, or git and rev (and optionally path)"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Validate)]
@@ -149,6 +202,8 @@ pub struct LoadedConfig {
     pub rules: Vec<RuleSpec>,
     pub ask_instruction: Option<String>,
     pub shell_tools: BTreeMap<String, String>,
+    /// Plugins of every layer, in order: user, project, additional configs.
+    pub plugins: Vec<PluginSource>,
 }
 
 /// Additional configs named by `AKHOOK_ADDITIONAL_CONFIG_PATH` (a path list)
@@ -184,7 +239,7 @@ pub fn project_config_path(cwd: &Path) -> Result<Option<PathBuf>> {
     Ok(None)
 }
 
-fn read_config(path: &Path) -> Result<Option<Config>> {
+fn read_config(path: &Path) -> Result<Option<(Config, PathBuf)>> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -199,7 +254,8 @@ fn read_config(path: &Path) -> Result<Option<Config>> {
             path.display()
         );
     }
-    Ok(Some(config))
+    let base = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+    Ok(Some((config, base)))
 }
 
 /// Merges preset, user and project rules (`disabled_rules` applies to all of
@@ -233,7 +289,11 @@ pub fn load(cwd: &Path, additional: &[PathBuf]) -> Result<LoadedConfig> {
     let mut use_omp = false;
     let mut ask_instruction = None;
     let mut shell_tools = BTreeMap::new();
-    for config in layers {
+    let mut plugins = Vec::new();
+    for (config, base) in layers {
+        for spec in &config.plugins {
+            plugins.push(spec.clone().resolve(base)?);
+        }
         shell_tools.extend(config.shell_tools.clone());
         for name in &config.presets {
             if name != "omp" {
@@ -252,14 +312,14 @@ pub fn load(cwd: &Path, additional: &[PathBuf]) -> Result<LoadedConfig> {
         }
     }
     let mut disabled = Vec::new();
-    for config in [global, project].into_iter().flatten() {
+    for (config, _) in [global, project].into_iter().flatten() {
         disabled.extend(config.disabled_rules);
         insert_rules(&mut by_id, config.rules)?;
     }
     for id in disabled {
         by_id.remove(&id);
     }
-    for config in additional {
+    for (config, _) in additional {
         for id in &config.disabled_rules {
             by_id.remove(id);
         }
@@ -270,6 +330,7 @@ pub fn load(cwd: &Path, additional: &[PathBuf]) -> Result<LoadedConfig> {
         rules: by_id.into_values().collect(),
         ask_instruction,
         shell_tools,
+        plugins,
     })
 }
 
