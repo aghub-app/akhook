@@ -3,24 +3,21 @@
 //! It receives a call through the agent's adapter, runs the matchers written
 //! in JS that the event needs, finds the rules that hold, takes each one's
 //! outcome (calling its `then` in JS when it has one), merges them and has
-//! the call reply.
+//! the call reply. What JS asks of it meanwhile is in [`calls`].
 
+mod calls;
 mod exec;
+mod state;
 
-use std::{
-    collections::HashMap,
-    path::Path,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
-};
+use std::{path::Path, sync::Arc};
 
 use akhook_agent::{Agent, Output};
 use akhook_core::{Outcome, RuleSet, Then, merge};
 use akhook_js::Js;
-use akhook_schema::{Event, Moment};
-use serde_json::Value;
+use akhook_schema::Moment;
+
+use calls::Calls;
+pub use state::{Memory, Store};
 
 pub struct Host<A> {
     agent: A,
@@ -29,53 +26,14 @@ pub struct Host<A> {
     calls: Arc<Calls>,
 }
 
-/// The events of the `then` calls under way, by the name JS knows a call by.
-#[derive(Default)]
-struct Calls {
-    events: Mutex<HashMap<String, Event>>,
-    next: AtomicU64,
-}
-
-impl Calls {
-    fn open(&self, event: &Event) -> String {
-        let name = self.next.fetch_add(1, Ordering::Relaxed).to_string();
-        self.events
-            .lock()
-            .unwrap()
-            .insert(name.clone(), event.clone());
-        name
-    }
-
-    fn close(&self, name: &str) {
-        self.events.lock().unwrap().remove(name);
-    }
-
-    fn event(&self, args: &Value) -> Result<Event, String> {
-        let name = args["call"].as_str().ok_or("no call")?;
-        self.events
-            .lock()
-            .unwrap()
-            .get(name)
-            .cloned()
-            .ok_or_else(|| format!("no call {name} under way"))
-    }
-
-    /// What JS asks of the host during a call.
-    fn serve(&self, op: &str, args: Value) -> Result<Value, String> {
-        let event = self.event(&args)?;
-        match op {
-            "exec" => {
-                let exec = serde_json::from_value(args).map_err(|e| e.to_string())?;
-                exec::run(exec, &event.cwd)
-            }
-            _ => Err(format!("the host does no {op}")),
-        }
-    }
-}
-
 impl<A: Agent> Host<A> {
+    /// With state in this process's memory.
     pub fn load(agent: A, config: &Path) -> Result<Self, String> {
-        let calls = Arc::<Calls>::default();
+        Self::load_with(agent, config, Arc::new(Memory::default()))
+    }
+
+    pub fn load_with(agent: A, config: &Path, store: Arc<dyn Store>) -> Result<Self, String> {
+        let calls = Arc::new(Calls::new(store));
         let serving = calls.clone();
         let (js, loaded) = Js::load(config, Box::new(move |op, args| serving.serve(op, args)))?;
         let matchers = loaded

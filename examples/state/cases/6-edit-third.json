@@ -1,0 +1,23 @@
+{
+  "hook": "PreToolUse",
+  "input": {
+    "cwd": "/repo",
+    "hook_event_name": "PreToolUse",
+    "permission_mode": "default",
+    "session_id": "s-1",
+    "tool_input": {
+      "file_path": "/repo/src/parser.rs",
+      "new_string": "d",
+      "old_string": "c"
+    },
+    "tool_name": "Edit",
+    "tool_use_id": "toolu_1",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": {
+    "hookSpecificOutput": {
+      "additionalContext": "edit 3 this turn: consider summing up before going on",
+      "hookEventName": "PreToolUse"
+    }
+  }
+}

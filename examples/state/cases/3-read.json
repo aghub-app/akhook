@@ -1,0 +1,19 @@
+{
+  "hook": "PostToolUse",
+  "input": {
+    "cwd": "/repo",
+    "hook_event_name": "PostToolUse",
+    "permission_mode": "default",
+    "session_id": "s-1",
+    "tool_input": {
+      "file_path": "/repo/src/parser.rs"
+    },
+    "tool_name": "Read",
+    "tool_response": {
+      "content": "fn main() {}"
+    },
+    "tool_use_id": "toolu_1",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": null
+}

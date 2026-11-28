@@ -18,8 +18,13 @@ fn examples() {
             continue;
         }
         let mut host = Host::load(ClaudeCode, &config).unwrap();
-        for case in fs::read_dir(dir.join("cases")).unwrap() {
-            let path = case.unwrap().path();
+        // Cases run in name order, on one host: later ones see earlier ones' state.
+        let mut cases: Vec<_> = fs::read_dir(dir.join("cases"))
+            .unwrap()
+            .map(|case| case.unwrap().path())
+            .collect();
+        cases.sort();
+        for path in cases {
             let case: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
             // `{{example}}` in an input is the example's directory.
             let input = case["input"].to_string().replace(

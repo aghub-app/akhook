@@ -73,5 +73,8 @@ cargo test --workspace
 cargo build --workspace --exclude akhook-js --exclude akhook-host --target wasm32-unknown-unknown
 ```
 
-Run one hook call against an example:
-`cargo run -p akhook-host --example run -- examples/guard/akhook.config.js PreToolUse < input.json`
+Run an example's cases (in name order, through one host; `--update` writes
+the outputs into the cases):
+`cargo run -p akhook-host --example cases -- examples/state`
+
+A new feature comes with an example under `examples/`.

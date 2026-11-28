@@ -74,7 +74,30 @@ const ctx = (call) => ({
   /// Runs a command, in the event's cwd unless told otherwise:
   /// { code, stdout, stderr }.
   exec: async (command, args = [], options = {}) => host("exec", { call, command, args, ...options }),
+  /// What rules keep: `run` (this event's rules), `turn`, `session`,
+  /// `project` and `global`.
+  state: Object.fromEntries(["run", "turn", "session", "project", "global"].map((scope) => [scope, store(call, scope)])),
 })
+
+/// One scope of state. A missing value is undefined; setting undefined
+/// deletes. `update` retries `fn` until no one else wrote in between.
+const store = (call, scope) => {
+  const op = (op, key, rest = {}) => host("state", { call, scope, op, key, ...rest })
+  const get = async (key) => op("get", key) ?? undefined
+  const set = async (key, value, { ttl_ms } = {}) => void op("set", key, { value: value ?? null, ttl_ms })
+  return {
+    get,
+    set,
+    delete: (key) => set(key, undefined),
+    async update(key, fn, { ttl_ms } = {}) {
+      for (;;) {
+        const current = await get(key)
+        const next = await fn(current)
+        if (op("cas", key, { expected: current ?? null, value: next ?? null, ttl_ms })) return next
+      }
+    },
+  }
+}
 
 /// The runtime's side: rules as data, and calls into what stayed in JS.
 globalThis.__akhook = {
