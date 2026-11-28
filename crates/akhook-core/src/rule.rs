@@ -25,6 +25,20 @@ pub struct Rule {
     pub when: Option<Cond>,
     #[garde(custom(fits(self.on)))]
     pub then: Then,
+    /// The rule's function runs without holding the hook up; what it
+    /// returns is context, given with the session's next event.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[garde(custom(in_background(&self.then)))]
+    pub background: bool,
+}
+
+fn in_background(then: &Then) -> impl FnOnce(&bool, &Matchers) -> garde::Result + '_ {
+    move |background, _| match (background, then) {
+        (true, Then::Outcome(_)) => {
+            Err(garde::Error::new("only a function runs in the background"))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// What a rule does when it holds.

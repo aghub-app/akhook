@@ -306,3 +306,18 @@ fn a_turn_is_kept_going_once() {
         ["rules[0].when: eq on turn.continued: \"yes\" is not a boolean"]
     );
 }
+
+#[test]
+fn only_a_function_runs_in_the_background() {
+    assert_eq!(
+        problems(json!([{
+            "id": "r", "on": "tool.after", "background": true, "then": {"context": "x"}
+        }])),
+        ["rules[0].background: only a function runs in the background"]
+    );
+    let ok: Vec<Rule> = serde_json::from_value(json!([
+        {"id": "r", "on": "tool.after", "background": true, "then": "js"}
+    ]))
+    .unwrap();
+    assert!(RuleSet::new(ok, &akhook_std::matchers()).is_ok());
+}

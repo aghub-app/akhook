@@ -1,0 +1,21 @@
+{
+  "hook": "PreToolUse",
+  "input": {
+    "cwd": "/tmp",
+    "hook_event_name": "PreToolUse",
+    "permission_mode": "default",
+    "session_id": "s-1",
+    "tool_input": {
+      "command": "npm test"
+    },
+    "tool_name": "Bash",
+    "tool_use_id": "toolu_2",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": {
+    "hookSpecificOutput": {
+      "additionalContext": "npm audit: 2 moderate vulnerabilities in the packages just installed",
+      "hookEventName": "PreToolUse"
+    }
+  }
+}

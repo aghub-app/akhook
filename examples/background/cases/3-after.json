@@ -1,0 +1,16 @@
+{
+  "hook": "PreToolUse",
+  "input": {
+    "cwd": "/tmp",
+    "hook_event_name": "PreToolUse",
+    "permission_mode": "default",
+    "session_id": "s-1",
+    "tool_input": {
+      "command": "npm run build"
+    },
+    "tool_name": "Bash",
+    "tool_use_id": "toolu_3",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": null
+}

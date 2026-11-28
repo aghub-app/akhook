@@ -26,6 +26,7 @@ fn main() -> Result<(), String> {
         let input = case["input"]
             .to_string()
             .replace("{{example}}", &dir.display().to_string());
+        host.wait();
         let output = host.hook(case["hook"].as_str().unwrap_or_default(), &input)?;
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
         println!(

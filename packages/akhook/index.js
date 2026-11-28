@@ -112,6 +112,7 @@ globalThis.__akhook = {
           on: rule.on,
           ...(rule.when && { when: rule.when(field("")) }),
           then: js ? "js" : rule.then,
+          ...(rule.background && { background: true }),
         }
       }),
       matchers: [...matchers.keys()],

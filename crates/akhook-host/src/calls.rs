@@ -22,11 +22,13 @@ pub struct Calls {
     store: Arc<dyn state::Store>,
 }
 
-/// One answer under way: its event, its turn and its `run` state.
+/// One answer under way: its event, its turn and its `run` state, until the
+/// answer and its functions in the background are done.
 struct Under {
     event: Event,
     turn: String,
     run: HashMap<String, Value>,
+    holders: usize,
 }
 
 impl Calls {
@@ -55,13 +57,28 @@ impl Calls {
             event: event.clone(),
             turn,
             run: HashMap::new(),
+            holders: 1,
         };
         self.under_way.lock().unwrap().insert(name.clone(), under);
         name
     }
 
+    /// One more holder: a function in the background.
+    pub fn hold(&self, name: &str) {
+        if let Some(under) = self.under_way.lock().unwrap().get_mut(name) {
+            under.holders += 1;
+        }
+    }
+
+    /// One holder fewer; the last one ends the answer's `run` state.
     pub fn close(&self, name: &str) {
-        self.under_way.lock().unwrap().remove(name);
+        let mut under_way = self.under_way.lock().unwrap();
+        if let Some(under) = under_way.get_mut(name) {
+            under.holders -= 1;
+            if under.holders == 0 {
+                under_way.remove(name);
+            }
+        }
     }
 
     /// What JS asks of the host during an answer.

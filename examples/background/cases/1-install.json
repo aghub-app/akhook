@@ -1,0 +1,19 @@
+{
+  "hook": "PostToolUse",
+  "input": {
+    "cwd": "/tmp",
+    "hook_event_name": "PostToolUse",
+    "permission_mode": "default",
+    "session_id": "s-1",
+    "tool_input": {
+      "command": "npm install left-pad"
+    },
+    "tool_name": "Bash",
+    "tool_response": {
+      "stdout": "added 1 package"
+    },
+    "tool_use_id": "toolu_1",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": null
+}

@@ -1,0 +1,16 @@
+// background: a slow check runs after a command without holding the agent
+// up; what it finds reaches the model with the session's next event.
+import { argv, context, defineConfig } from "akhook"
+
+export default defineConfig([
+  {
+    id: "audit-after-install",
+    on: "tool.after",
+    when: ({ command }) => argv(command, ["npm", "install"]),
+    background: true,
+    then: async (event, matches, { exec }) => {
+      await exec("sleep", ["0.2"]) // stands in for `npm audit`
+      return context("npm audit: 2 moderate vulnerabilities in the packages just installed")
+    },
+  },
+])

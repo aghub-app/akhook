@@ -31,6 +31,7 @@ fn examples() {
                 "{{example}}",
                 &dir.canonicalize().unwrap().display().to_string(),
             );
+            host.wait();
             let output = host.hook(case["hook"].as_str().unwrap(), &input).unwrap();
             let stdout = if output.stdout.is_empty() {
                 Value::Null

@@ -90,14 +90,14 @@ impl Pool {
         &self,
         rule: &str,
         event: &Event,
-        matches: &Matches,
+        matches: &[Map<String, Value>],
         call: &str,
         done: impl FnOnce(Result<Vec<Outcome>, String>) + Send + 'static,
     ) {
         let job = Job::Then {
             rule: rule.to_owned(),
             event: Box::new(event.clone()),
-            matches: matches.clone(),
+            matches: matches.to_vec(),
             call: call.to_owned(),
             done: Box::new(done),
         };
