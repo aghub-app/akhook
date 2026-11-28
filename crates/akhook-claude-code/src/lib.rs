@@ -1,109 +1,38 @@
 //! akhook's adapter for Claude Code.
 //!
-//! A hook call is read into [`Hook`], one variant per Claude Code hook,
-//! chosen by the input's `hook_event_name`. Each variant's input type and
-//! what it means are in the module for its kind of hook: [`tool`],
-//! [`prompt`], [`stop`]; what they share, and the hooks akhook reads
-//! nothing more from, are in [`types`].
+//! Each Claude Code hook is a type in the module for its kind of hook
+//! ([`tool`], [`prompt`], [`stop`], [`session`]): its input, the event in
+//! it and the reply to an answer, together. What they share is in
+//! [`types`].
 
 mod prompt;
+mod session;
 mod stop;
 mod tool;
 mod types;
 
 use akhook_agent::{Agent, Call, HookError, Output};
 use akhook_schema::{Answer, Capabilities, Event, Kind};
-use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
-use types::{Plain, Reply};
+use types::Reply;
 
-pub struct ClaudeCode;
+/// A Claude Code hook: its input, read from stdin.
+trait Hook: DeserializeOwned + 'static {
+    const NAME: &str;
 
-const NAME: &str = "claude-code";
+    fn event(&self) -> Result<Event, String>;
 
-/// A Claude Code hook call, by its hook.
-#[derive(Debug, Deserialize)]
-#[serde(tag = "hook_event_name")]
-enum Hook {
-    PreToolUse(tool::ToolCall),
-    PostToolUse(tool::ToolCall),
-    PostToolUseFailure(tool::ToolCall),
-    PermissionRequest(tool::ToolCall),
-    UserPromptSubmit(prompt::Prompt),
-    Stop(stop::Stop),
-    SubagentStop(stop::Stop),
-    SubagentStart(Plain),
-    SessionStart(Plain),
-    SessionEnd(Plain),
-    PreCompact(Plain),
-    PostCompact(Plain),
-    Notification(Plain),
+    fn reply(&self, answer: &Answer) -> Reply;
 }
 
-impl Hook {
-    fn event(&self) -> Result<Event, String> {
-        use Hook::*;
-        match self {
-            PreToolUse(call) => call.event(Kind::ToolBefore),
-            PostToolUse(call) => call.event(Kind::ToolAfter),
-            PostToolUseFailure(call) => call.event(Kind::ToolFailed),
-            PermissionRequest(call) => call.event(Kind::Permission),
-            UserPromptSubmit(prompt) => prompt.event(),
-            Stop(stop) => stop.event(Kind::Stop),
-            SubagentStop(stop) => stop.event(Kind::SubagentStop),
-            SubagentStart(plain) => plain.event(Kind::SubagentStart),
-            SessionStart(plain) => plain.event(Kind::SessionStart),
-            SessionEnd(plain) => plain.event(Kind::SessionEnd),
-            PreCompact(plain) => plain.event(Kind::CompactBefore),
-            PostCompact(plain) => plain.event(Kind::CompactAfter),
-            Notification(plain) => plain.event(Kind::Notification),
-        }
-    }
-
-    fn reply(&self, answer: &Answer) -> Reply {
-        use Hook::*;
-        let name = self.name();
-        match self {
-            PreToolUse(_) => tool::pre_tool_use(name, answer),
-            PermissionRequest(_) => tool::permission_request(name, answer),
-            PostToolUse(_) | UserPromptSubmit(_) => Reply::block(name, answer, true),
-            Stop(_) | SubagentStop(_) => Reply::block(name, answer, false),
-            PostToolUseFailure(_) | SubagentStart(_) | SessionStart(_) => {
-                Reply::quiet(name, answer, true)
-            }
-            SessionEnd(_) | PreCompact(_) | PostCompact(_) | Notification(_) => {
-                Reply::quiet(name, answer, false)
-            }
-        }
-    }
-
-    fn name(&self) -> &'static str {
-        use Hook::*;
-        match self {
-            PreToolUse(_) => "PreToolUse",
-            PostToolUse(_) => "PostToolUse",
-            PostToolUseFailure(_) => "PostToolUseFailure",
-            PermissionRequest(_) => "PermissionRequest",
-            UserPromptSubmit(_) => "UserPromptSubmit",
-            Stop(_) => "Stop",
-            SubagentStop(_) => "SubagentStop",
-            SubagentStart(_) => "SubagentStart",
-            SessionStart(_) => "SessionStart",
-            SessionEnd(_) => "SessionEnd",
-            PreCompact(_) => "PreCompact",
-            PostCompact(_) => "PostCompact",
-            Notification(_) => "Notification",
-        }
-    }
-}
-
-/// A received call: its hook's input, and the event in it.
-struct Received {
-    hook: Hook,
+/// A received call of a hook.
+struct Received<H> {
+    hook: H,
     event: Event,
 }
 
-impl Call for Received {
+impl<H: Hook> Call for Received<H> {
     fn event(&self) -> &Event {
         &self.event
     }
@@ -112,6 +41,16 @@ impl Call for Received {
         self.hook.reply(answer).output()
     }
 }
+
+fn receive<H: Hook>(stdin: &str) -> Result<Box<dyn Call>, String> {
+    let hook: H = serde_json::from_str(stdin).map_err(|e| e.to_string())?;
+    let event = hook.event()?;
+    Ok(Box::new(Received { hook, event }))
+}
+
+pub struct ClaudeCode;
+
+const NAME: &str = "claude-code";
 
 impl Agent for ClaudeCode {
     fn name(&self) -> &'static str {
@@ -159,15 +98,30 @@ impl Agent for ClaudeCode {
     }
 
     fn receive(&self, hook: &str, stdin: &str) -> Result<Box<dyn Call>, HookError> {
-        let invalid = |reason: String| HookError::Invalid {
+        let received = match hook {
+            tool::PreToolUse::NAME => receive::<tool::PreToolUse>(stdin),
+            tool::PostToolUse::NAME => receive::<tool::PostToolUse>(stdin),
+            tool::PostToolUseFailure::NAME => receive::<tool::PostToolUseFailure>(stdin),
+            tool::PermissionRequest::NAME => receive::<tool::PermissionRequest>(stdin),
+            prompt::UserPromptSubmit::NAME => receive::<prompt::UserPromptSubmit>(stdin),
+            stop::Stop::NAME => receive::<stop::Stop>(stdin),
+            stop::SubagentStop::NAME => receive::<stop::SubagentStop>(stdin),
+            session::SessionStart::NAME => receive::<session::SessionStart>(stdin),
+            session::SubagentStart::NAME => receive::<session::SubagentStart>(stdin),
+            session::SessionEnd::NAME => receive::<session::SessionEnd>(stdin),
+            session::PreCompact::NAME => receive::<session::PreCompact>(stdin),
+            session::PostCompact::NAME => receive::<session::PostCompact>(stdin),
+            session::Notification::NAME => receive::<session::Notification>(stdin),
+            _ => {
+                return Err(HookError::UnknownHook {
+                    agent: NAME,
+                    hook: hook.to_owned(),
+                });
+            }
+        };
+        received.map_err(|reason| HookError::Invalid {
             hook: hook.to_owned(),
             reason,
-        };
-        let parsed: Hook = serde_json::from_str(stdin).map_err(|e| invalid(e.to_string()))?;
-        let event = parsed.event().map_err(invalid)?;
-        Ok(Box::new(Received {
-            hook: parsed,
-            event,
-        }))
+        })
     }
 }

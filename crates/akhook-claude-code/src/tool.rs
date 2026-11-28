@@ -6,9 +6,12 @@ use akhook_schema::{Answer, Command, Decision, Event, File, FileAction, Kind, To
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::types::{Common, Reply, Verdict, decision_name};
+use crate::{
+    Hook,
+    types::{Common, Reply, Verdict, decision_name},
+};
 
-/// The input of the tool hooks.
+/// What the tool hooks get.
 #[derive(Debug, Deserialize)]
 pub struct ToolCall {
     #[serde(flatten)]
@@ -19,40 +22,94 @@ pub struct ToolCall {
 }
 
 impl ToolCall {
-    pub fn event(&self, kind: Kind) -> Result<Event, String> {
+    fn event(&self, kind: Kind) -> Result<Event, String> {
         let mut event = self.common.event(kind)?;
         event.tool = Some(tool(&self.tool_name, &self.tool_input, &event.cwd)?);
         Ok(event)
     }
 }
 
-/// PreToolUse: allow, ask or deny the call, with the reason.
-pub fn pre_tool_use(name: &'static str, answer: &Answer) -> Reply {
-    let mut reply = Reply::context(name, answer, true);
-    if let Some(decision) = answer.decision {
-        let specific = reply.specific();
-        specific.permission_decision = Some(decision_name(decision));
-        specific.permission_decision_reason = Some(reason(answer));
+#[derive(Debug, Deserialize)]
+pub struct PreToolUse(ToolCall);
+
+impl Hook for PreToolUse {
+    const NAME: &str = "PreToolUse";
+
+    fn event(&self) -> Result<Event, String> {
+        self.0.event(Kind::ToolBefore)
     }
-    reply
+
+    /// Allow, ask or deny the call, with the reason; context too.
+    fn reply(&self, answer: &Answer) -> Reply {
+        let mut reply = Reply::context(Self::NAME, answer, true);
+        if let Some(decision) = answer.decision {
+            let specific = reply.specific();
+            specific.permission_decision = Some(decision_name(decision));
+            specific.permission_decision_reason = Some(reason(answer));
+        }
+        reply
+    }
 }
 
-/// PermissionRequest: allow or deny it; ask is what Claude Code does anyway.
-pub fn permission_request(name: &'static str, answer: &Answer) -> Reply {
-    let mut reply = Reply::context(name, answer, false);
-    let verdict = match answer.decision {
-        None | Some(Decision::Ask) => return reply,
-        Some(Decision::Allow) => Verdict {
-            behavior: "allow",
-            message: None,
-        },
-        Some(Decision::Deny) => Verdict {
-            behavior: "deny",
-            message: Some(reason(answer)),
-        },
-    };
-    reply.specific().decision = Some(verdict);
-    reply
+#[derive(Debug, Deserialize)]
+pub struct PostToolUse(ToolCall);
+
+impl Hook for PostToolUse {
+    const NAME: &str = "PostToolUse";
+
+    fn event(&self) -> Result<Event, String> {
+        self.0.event(Kind::ToolAfter)
+    }
+
+    /// A deny tells the model the result is not good; context too.
+    fn reply(&self, answer: &Answer) -> Reply {
+        Reply::block(Self::NAME, answer, true)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PostToolUseFailure(ToolCall);
+
+impl Hook for PostToolUseFailure {
+    const NAME: &str = "PostToolUseFailure";
+
+    fn event(&self) -> Result<Event, String> {
+        self.0.event(Kind::ToolFailed)
+    }
+
+    /// Context for the model.
+    fn reply(&self, answer: &Answer) -> Reply {
+        Reply::quiet(Self::NAME, answer, true)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PermissionRequest(ToolCall);
+
+impl Hook for PermissionRequest {
+    const NAME: &str = "PermissionRequest";
+
+    fn event(&self) -> Result<Event, String> {
+        self.0.event(Kind::Permission)
+    }
+
+    /// Allow or deny the request; ask is what Claude Code does anyway.
+    fn reply(&self, answer: &Answer) -> Reply {
+        let mut reply = Reply::context(Self::NAME, answer, false);
+        let verdict = match answer.decision {
+            None | Some(Decision::Ask) => return reply,
+            Some(Decision::Allow) => Verdict {
+                behavior: "allow",
+                message: None,
+            },
+            Some(Decision::Deny) => Verdict {
+                behavior: "deny",
+                message: Some(reason(answer)),
+            },
+        };
+        reply.specific().decision = Some(verdict);
+        reply
+    }
 }
 
 /// A Claude Code tool call as an event's tool.

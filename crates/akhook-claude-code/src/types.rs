@@ -30,19 +30,6 @@ impl Common {
     }
 }
 
-/// The input of the hooks akhook reads nothing more from.
-#[derive(Debug, Deserialize)]
-pub struct Plain {
-    #[serde(flatten)]
-    pub common: Common,
-}
-
-impl Plain {
-    pub fn event(&self, kind: Kind) -> Result<Event, String> {
-        self.common.event(kind)
-    }
-}
-
 /// What a hook prints: every field any hook takes, each where it may.
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]

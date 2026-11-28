@@ -140,7 +140,7 @@ fn bad_input_is_refused() {
     };
     assert!(matches!(
         refused("BeforeLunch", &input("BeforeLunch", json!({}))),
-        HookError::Invalid { .. }
+        HookError::UnknownHook { .. }
     ));
     assert!(matches!(
         refused("Stop", "not json"),
