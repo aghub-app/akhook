@@ -164,9 +164,6 @@ impl Agent for ClaudeCode {
             reason,
         };
         let parsed: Hook = serde_json::from_str(stdin).map_err(|e| invalid(e.to_string()))?;
-        if parsed.name() != hook {
-            return Err(invalid(format!("the input is for {}", parsed.name())));
-        }
         let event = parsed.event().map_err(invalid)?;
         Ok(Box::new(Received {
             hook: parsed,

@@ -143,15 +143,6 @@ fn bad_input_is_refused() {
         HookError::Invalid { .. }
     ));
     assert!(matches!(
-        refused("Stop", &input("SessionEnd", json!({}))),
-        HookError::Invalid { .. }
-    ));
-    let relative = json!({"cwd": "repo", "hook_event_name": "Stop"}).to_string();
-    assert!(matches!(
-        refused("Stop", &relative),
-        HookError::Invalid { .. }
-    ));
-    assert!(matches!(
         refused("Stop", "not json"),
         HookError::Invalid { .. }
     ));

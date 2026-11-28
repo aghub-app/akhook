@@ -17,9 +17,6 @@ pub struct Common {
 
 impl Common {
     pub fn event(&self, kind: Kind) -> Result<Event, String> {
-        if !self.cwd.starts_with('/') {
-            return Err(format!("cwd {:?} is not absolute", self.cwd));
-        }
         Ok(Event {
             kind,
             agent: NAME.to_owned(),
