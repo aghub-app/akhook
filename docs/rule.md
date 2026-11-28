@@ -7,7 +7,7 @@ outcome (`akhook-core`).
 {
   "id": "no-force-push",
   "on": "tool.before",
-  "when": { "match": { "field": "command.argv",
+  "when": { "match": { "field": "command",
                        "test": { "argv": ["git", "push", { "one_of": ["--force", "-f"] }] } } },
   "then": { "deny": "check the remote branch first" }
 }

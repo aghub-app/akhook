@@ -18,11 +18,11 @@ fn tool(tool: Value) -> Event {
     .unwrap()
 }
 
-fn shell(text: &str, argv: Value) -> Event {
+fn shell(text: &str) -> Event {
     tool(json!({
         "name": "Bash", "kind": "shell",
         "input": {"command": text},
-        "command": {"text": text, "argv": argv}
+        "command": text
     }))
 }
 
@@ -40,7 +40,7 @@ fn force_push() -> Value {
     json!([{
         "id": "no-force-push",
         "on": "tool.before",
-        "when": {"match": {"field": "command.argv",
+        "when": {"match": {"field": "command",
                            "test": {"argv": ["git", "push", {"one_of": ["--force", "-f"]}]}}},
         "then": {"deny": "check the remote branch first"}
     }])
@@ -49,10 +49,7 @@ fn force_push() -> Value {
 #[test]
 fn argv_matches_each_simple_command() {
     let set = rules(force_push());
-    let hit = shell(
-        "cargo test && git push -f origin main",
-        json!([["cargo", "test"], ["git", "push", "-f", "origin", "main"]]),
-    );
+    let hit = shell("cargo test && git push -f origin main");
     let answer = set.answer(&hit);
     assert_eq!(
         decided(&answer),
@@ -63,16 +60,10 @@ fn argv_matches_each_simple_command() {
         Some("check the remote branch first")
     );
 
-    let miss = shell(
-        "git push origin main",
-        json!([["git", "push", "origin", "main"]]),
-    );
+    let miss = shell("git push origin main");
     assert_eq!(set.answer(&miss).decision, None);
     // Words of different commands never combine into one.
-    let split = shell(
-        "git push; echo -f",
-        json!([["git", "push"], ["echo", "-f"]]),
-    );
+    let split = shell("git push; echo -f");
     assert_eq!(set.answer(&split).decision, None);
 }
 
@@ -115,7 +106,7 @@ fn file_rules_hold_on_no_call_without_files() {
         "when": {"not": {"match": {"field": "file.path", "test": {"glob": "src/**"}}}},
         "then": {"ask": "edits outside src need a look"}
     }]));
-    assert_eq!(set.answer(&shell("ls", json!([["ls"]]))).decision, None);
+    assert_eq!(set.answer(&shell("ls")).decision, None);
     let outside = edit(json!([
         {"path": "src/a.rs", "action": "write"},
         {"path": "build.rs", "action": "write"}
@@ -130,24 +121,24 @@ fn the_strictest_decision_wins_and_allow_overrides_nothing() {
          "when": {"match": {"field": "tool.kind", "test": {"eq": "shell"}}},
          "then": "allow"},
         {"id": "careful-git", "on": "tool.before",
-         "when": {"match": {"field": "command.argv", "test": {"argv": ["git"]}}},
+         "when": {"match": {"field": "command", "test": {"argv": ["git"]}}},
          "then": {"ask": "git changes history"}},
         {"id": "no-force-push", "on": "tool.before",
-         "when": {"match": {"field": "command.argv",
+         "when": {"match": {"field": "command",
                             "test": {"argv": ["git", "push", {"one_of": ["--force", "-f"]}]}}},
          "then": {"deny": "no force push"}}
     ]));
-    let ls = shell("ls", json!([["ls"]]));
+    let ls = shell("ls");
     assert_eq!(
         decided(&set.answer(&ls)),
         Some((Decision::Allow, vec!["trust-shell"]))
     );
-    let status = shell("git status", json!([["git", "status"]]));
+    let status = shell("git status");
     assert_eq!(
         decided(&set.answer(&status)),
         Some((Decision::Ask, vec!["careful-git"]))
     );
-    let force = shell("git push --force", json!([["git", "push", "--force"]]));
+    let force = shell("git push --force");
     assert_eq!(
         decided(&set.answer(&force)),
         Some((Decision::Deny, vec!["no-force-push"]))
@@ -208,9 +199,9 @@ fn every_problem_is_reported_by_where_it_is() {
          "then": {"deny": ""}},
         {"id": "r", "on": "tool.before", "when": when("tool.kind", json!({"eq": "raed"})),
          "then": "allow"},
-        {"id": "s", "on": "tool.before", "when": when("command.argv", json!({"regex": "git"})),
+        {"id": "s", "on": "tool.before", "when": when("turn.continued", json!({"regex": "git"})),
          "then": "allow"},
-        {"id": "t", "on": "tool.before", "when": when("file.path", json!({"argv": ["git"]})),
+        {"id": "t", "on": "tool.before", "when": when("tool.kind", json!({"argv": ["git"]})),
          "then": "allow"},
         {"id": "u", "on": "turn.before", "when": when("turn.prompt", json!({"regex": "("})),
          "then": {"context": "x"}}
@@ -235,8 +226,8 @@ fn every_problem_is_reported_by_where_it_is() {
             "rules[1].then: must not be blank",
             "rules[1].when: unknown field \"file.name\"",
             "rules[2].when: eq on tool.kind: \"raed\" is not one of [\"read\", \"edit\", \"shell\", \"search\", \"web\", \"mcp\", \"other\"]",
-            "rules[3].when: regex does not apply to command.argv, which holds an array of strings",
-            "rules[4].when: argv does not apply to file.path, which holds a string",
+            "rules[3].when: regex does not apply to turn.continued, which holds a boolean",
+            "rules[4].when: argv does not apply to tool.kind, which holds one of [\"read\", \"edit\", \"shell\", \"search\", \"web\", \"mcp\", \"other\"]",
         ]
     );
 }

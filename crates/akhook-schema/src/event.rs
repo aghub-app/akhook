@@ -107,7 +107,7 @@ pub struct Tool {
     pub files: Vec<File>,
     /// The shell script it runs, for shell tools.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub command: Option<Command>,
+    pub command: Option<String>,
     /// What it returned, on `tool.after` when it succeeded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<Value>,
@@ -162,15 +162,6 @@ pub enum FileAction {
 
 impl FileAction {
     pub const ALL: [Self; 3] = [Self::Read, Self::Write, Self::Delete];
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Command {
-    /// The script as the tool got it.
-    pub text: String,
-    /// Each simple command of the script, as words.
-    #[serde(default)]
-    pub argv: Vec<Vec<String>>,
 }
 
 /// A turn: the prompt that starts it on `turn.before`, how it ends on

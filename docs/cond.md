@@ -23,7 +23,7 @@ field the event does not have passes no test.
 what it holds (`string`, `bool`, a `choice` of strings, an `array` of something,
 or `any` value). The event's fields are `EventFields` (`akhook-core`):
 `agent`, `cwd`, `scope.*`, `tool.id|name|kind|input|output|error`,
-`file.path|action|added`, `command.text|argv`, `turn.prompt|message`, `turn.continued` (a boolean),
+`file.path|action|added`, `command`, `turn.prompt|message`, `turn.continued` (a boolean),
 and paths into JSON such as `tool.input.to`.
 
 A field whose path goes through an array (`file.path` is
@@ -47,7 +47,13 @@ The standard tests (`akhook-std`):
 | `one_of` | values | anything |
 | `glob` | a pattern; `*` stays in a segment, `**` crosses | strings |
 | `regex` | a pattern, found anywhere | strings |
-| `argv` | leading words, each a word or `{"one_of": [...]}` | an array of strings |
+| `argv` | leading words, each a word or `{"one_of": [...]}` | strings, read as shell scripts |
+
+`argv` reads a script the way a shell would split it: quotes and escapes,
+lists and pipelines, subshells, `$(...)` and backticks, and the scripts of
+`bash -c`; leading assignments, redirections and comments are no words. It
+holds when some simple command of the script starts with its words. It
+does not expand variables or look through wrappers such as `sudo`.
 
 Other tests are written the same way, as a `Matcher`, without touching the
 solver.

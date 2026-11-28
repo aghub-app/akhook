@@ -37,8 +37,7 @@ impl Fields for EventFields {
             "file.path" => field("tool.files[].path", Type::String),
             "file.action" => field("tool.files[].action", choice(&FileAction::ALL)),
             "file.added" => field("tool.files[].added", Type::String),
-            "command.text" => field("tool.command.text", Type::String),
-            "command.argv" => field("tool.command.argv[]", Type::Array(Box::new(Type::String))),
+            "command" => field("tool.command", Type::String),
             "turn.prompt" | "turn.message" => field(name, Type::String),
             "turn.continued" => field("turn.continued", Type::Bool),
             _ => {

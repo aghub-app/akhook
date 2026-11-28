@@ -81,7 +81,7 @@ fn tool_calls_become_events() {
     let tool = bash.tool.unwrap();
     assert_eq!((tool.name.as_str(), tool.kind), ("Bash", ToolKind::Shell));
     assert_eq!(tool.id.as_deref(), Some("toolu_1"));
-    assert_eq!(tool.command.unwrap().text, "git push -f");
+    assert_eq!(tool.command.as_deref(), Some("git push -f"));
 
     let edit = event(
         "PreToolUse",
@@ -353,4 +353,32 @@ fn capabilities_cover_every_moment() {
     );
     assert!(tool_before.context && tool_before.replace);
     assert_eq!(caps.0[&Moment::TurnAfter].decide, [Decision::Deny]);
+}
+
+#[test]
+fn argv_rules_read_bash_scripts() {
+    let rules: Vec<Rule> = serde_json::from_value(json!([{
+        "id": "no-force-push",
+        "on": "tool.before",
+        "when": {"match": {"field": "command",
+                           "test": {"argv": ["git", "push", {"one_of": ["--force", "-f"]}]}}},
+        "then": {"deny": "check the remote branch first"}
+    }]))
+    .unwrap();
+    let rules = RuleSet::new(rules, &akhook_std::matchers()).unwrap();
+    let decide = |script: &str| {
+        let input = input("PreToolUse", tool_call("Bash", json!({"command": script})));
+        let call = ClaudeCode.receive("PreToolUse", &input).unwrap();
+        rules.answer(call.event()).decision
+    };
+    assert_eq!(
+        decide("cargo test && GIT_TRACE=1 git push -f origin main"),
+        Some(Decision::Deny)
+    );
+    assert_eq!(
+        decide(r#"bash -c "git push --force""#),
+        Some(Decision::Deny)
+    );
+    assert_eq!(decide("git push origin main; echo -f"), None);
+    assert_eq!(decide("echo 'git push -f'"), None);
 }

@@ -2,7 +2,7 @@
 //! PostToolUseFailure; and Claude Code's tools.
 
 use akhook_agent::{reason, relative};
-use akhook_schema::{Answer, Command, Decision, Event, File, FileAction, Moment, Tool, ToolKind};
+use akhook_schema::{Answer, Decision, Event, File, FileAction, Moment, Tool, ToolKind};
 use serde_json::Value;
 
 use crate::{
@@ -136,11 +136,7 @@ fn tool(name: &str, input: &Value, cwd: &str) -> Result<Tool, String> {
     let mut command = None;
     let kind = match name {
         "Bash" => {
-            command = Some(Command {
-                text: text("command")?.to_owned(),
-                // Splitting the script into simple commands is not done yet.
-                argv: Vec::new(),
-            });
+            command = Some(text("command")?.to_owned());
             ToolKind::Shell
         }
         "Edit" => {

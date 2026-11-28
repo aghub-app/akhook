@@ -31,13 +31,12 @@ become `scope.subagent`.
   call; the adapter carries the answer at whichever hook fires. Ask is
   what Claude Code does at a permission request anyway, so it writes
   nothing.
-- **Tools.** `Bash` gives a command; `Edit`, `MultiEdit`, `Write` and
+- **Tools.** `Bash` gives its script as the command; `Edit`, `MultiEdit`, `Write` and
   `NotebookEdit` give a written file with the added text (MultiEdit's new
   strings joined); `Read` gives a read file. Other tools are sorted into
   kinds by name (`mcp__*` is `mcp`). `Write` may create or overwrite;
   Claude Code's input does not say which, and the adapter does no IO to
   find out, so it is a write.
-- **Shell scripts are not split into `argv` yet**; `command.argv` is empty.
 - **Unknown hooks** (Notification, and Claude Code's many others) are
   `UnknownHook`: none is a moment rules act on.
 - **Input is trusted.** The adapter reads what it needs and does not check

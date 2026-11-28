@@ -7,4 +7,4 @@ mod event;
 
 pub use answer::{Answer, Decision, Hit};
 pub use capabilities::{Capabilities, Effects};
-pub use event::{Command, Event, File, FileAction, Moment, Scope, Subagent, Tool, ToolKind, Turn};
+pub use event::{Event, File, FileAction, Moment, Scope, Subagent, Tool, ToolKind, Turn};

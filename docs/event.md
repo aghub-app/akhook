@@ -64,7 +64,7 @@ is about to be done; an `after` carries what was done.
 - `tool.files` are the files a call reads, writes or deletes. A write
   creates or changes a file; agents often cannot tell which, so akhook does
   not either. A path is relative to `cwd` when inside it.
-- `tool.command` is a shell call's script, and each of its simple commands
-  as words (`argv`).
+- `tool.command` is a shell call's script, as the agent passed it. Reading
+  it as commands is a test's job (`argv`), not the event's.
 - `turn.continued` is set when the agent goes on in a turn because a deny on
   `turn.after` kept it from ending before; rules use it to avoid looping.

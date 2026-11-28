@@ -55,5 +55,4 @@ the schema. Everything builds for `wasm32-unknown-unknown`.
 ## Not built yet
 
 Rules in JavaScript (with `then` as a function), state across events, the
-host that runs hooks (broker, CLI), splitting shell scripts into `argv`,
-and adapters other than Claude Code's.
+host that runs hooks (broker, CLI), and adapters other than Claude Code's.

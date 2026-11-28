@@ -1,6 +1,8 @@
 //! akhook's standard tests. Each is a [`Matcher`] like any other: a tree
 //! names it, the solver compiles it for a field and runs it.
 
+pub mod shell;
+
 use akhook_cond::{Check, Matcher, Matchers, TestError, Type};
 use globset::{GlobBuilder, GlobMatcher};
 use serde::Deserialize;
@@ -28,8 +30,9 @@ pub struct Glob;
 /// `{"regex": "..."}`: the expression is found in the text.
 pub struct Regex;
 
-/// `{"argv": ["git", "push", {"one_of": ["-f", "--force"]}]}`: words that
-/// start with these.
+/// `{"argv": ["git", "push", {"one_of": ["-f", "--force"]}]}`: on a shell
+/// script, some simple command of it starts with these words (see
+/// [`shell`]).
 pub struct Argv;
 
 impl Matcher for Eq {
@@ -101,9 +104,7 @@ impl Check for RegexCheck {
 
 impl Matcher for Argv {
     fn compile(&self, ty: &Type, args: &Value) -> Result<Box<dyn Check>, TestError> {
-        if *ty != Type::Array(Box::new(Type::String)) {
-            return Err(TestError::WrongType);
-        }
+        texts(ty)?;
         let words = parse::<Vec<Word>>(args)?;
         if words.is_empty() {
             return Err(TestError::Invalid("needs at least one word".into()));
@@ -119,25 +120,31 @@ enum Word {
     OneOf { one_of: Vec<String> },
 }
 
+impl Word {
+    fn matches(&self, word: &str) -> bool {
+        match self {
+            Self::Is(expected) => expected == word,
+            Self::OneOf { one_of } => one_of.iter().any(|w| w == word),
+        }
+    }
+}
+
 #[derive(Debug)]
 struct ArgvCheck(Vec<Word>);
 
 impl Check for ArgvCheck {
     fn check(&self, value: &Value) -> bool {
-        let Value::Array(argv) = value else {
+        let Some(script) = value.as_str() else {
             return false;
         };
-        argv.len() >= self.0.len()
-            && self.0.iter().zip(argv).all(|(word, arg)| {
-                arg.as_str().is_some_and(|arg| match word {
-                    Word::Is(expected) => expected == arg,
-                    Word::OneOf { one_of } => one_of.iter().any(|w| w == arg),
-                })
-            })
+        shell::simple_commands(script).iter().any(|argv| {
+            argv.len() >= self.0.len()
+                && self.0.iter().zip(argv).all(|(word, arg)| word.matches(arg))
+        })
     }
 }
 
-/// Glob and regex read text: a string, or any value that may be one.
+/// Glob, regex and argv read text: a string, or any value that may be one.
 fn texts(ty: &Type) -> Result<(), TestError> {
     match ty {
         Type::String | Type::Any => Ok(()),
