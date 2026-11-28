@@ -42,7 +42,8 @@ let output = call.reply(&answer);
 
 ```
 akhook-cond         condition solver over JSON          serde
-akhook-std          standard tests: eq, glob, regex...  → cond, regex, globset
+akhook-shell        shell scripts as commands           (none)
+akhook-std          standard tests: eq, glob, regex...  → cond, shell, regex, globset
 akhook-schema       Event, Answer, Capabilities         serde
 akhook-core         Rule, RuleSet, event fields         → cond, schema, garde
 akhook-agent        Agent and Call traits               → schema

@@ -12,7 +12,9 @@ pub trait Agent {
     /// Its name, as events carry it in `agent`: `claude-code`, `codex`.
     fn name(&self) -> &'static str;
 
-    /// What it can do with an answer.
+    /// What it can do with an answer, for hosts and clients that must know
+    /// before a call (see [`Capabilities`]); replies already drop what the
+    /// agent cannot carry.
     fn capabilities(&self) -> Capabilities;
 
     /// A call of one of its hooks. `hook` is the hook's name in the agent

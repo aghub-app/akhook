@@ -61,10 +61,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "akhook-shell"
+version = "0.1.0"
+
+[[package]]
 name = "akhook-std"
 version = "0.1.0"
 dependencies = [
  "akhook-cond",
+ "akhook-shell",
  "globset",
  "regex",
  "serde",

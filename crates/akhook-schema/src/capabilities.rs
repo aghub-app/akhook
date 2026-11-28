@@ -6,6 +6,12 @@ use crate::{Decision, Moment};
 
 /// What an agent can do with an answer, moment by moment. A moment it does
 /// not list, it never sends.
+///
+/// Adapters carry what they can at reply time and drop the rest with a
+/// diagnostic; they do not need this. It is for hosts and other clients
+/// that must know ahead of a call: to warn when a rule set uses an effect
+/// an agent never carries, to register only the hooks some rule uses, or to
+/// take over an effect the agent lacks (a host asking the user itself).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Capabilities(pub BTreeMap<Moment, Effects>);
 

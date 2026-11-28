@@ -10,6 +10,7 @@ Concepts are in [docs/SPEC.md](docs/SPEC.md); read it first.
 docs/                SPEC.md (concepts) and one doc per concept
 crates/
   akhook-cond        condition solver over JSON; knows no events, no tests
+  akhook-shell       shell scripts as the commands they run
   akhook-std         standard tests (eq, one_of, glob, regex, argv)
   akhook-schema      data model: Event, Answer, Capabilities
   akhook-core        rules: Rule, RuleSet, the event's fields

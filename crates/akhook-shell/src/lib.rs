@@ -1,4 +1,4 @@
-//! Shell scripts as simple commands, for `argv`: what a script runs,
+//! Shell scripts as simple commands: what a script runs,
 //! word by word, as far as reading it can tell.
 //!
 //! It reads quotes and escapes, splits on `;`, `&&`, `||`, `|`, `&` and

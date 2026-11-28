@@ -1,8 +1,6 @@
 //! akhook's standard tests. Each is a [`Matcher`] like any other: a tree
 //! names it, the solver compiles it for a field and runs it.
 
-pub mod shell;
-
 use akhook_cond::{Check, Matcher, Matchers, TestError, Type};
 use globset::{GlobBuilder, GlobMatcher};
 use serde::Deserialize;
@@ -32,7 +30,7 @@ pub struct Regex;
 
 /// `{"argv": ["git", "push", {"one_of": ["-f", "--force"]}]}`: on a shell
 /// script, some simple command of it starts with these words (see
-/// [`shell`]).
+/// `akhook-shell`).
 pub struct Argv;
 
 impl Matcher for Eq {
@@ -137,7 +135,7 @@ impl Check for ArgvCheck {
         let Some(script) = value.as_str() else {
             return false;
         };
-        shell::simple_commands(script).iter().any(|argv| {
+        akhook_shell::simple_commands(script).iter().any(|argv| {
             argv.len() >= self.0.len()
                 && self.0.iter().zip(argv).all(|(word, arg)| word.matches(arg))
         })
