@@ -1,0 +1,65 @@
+# AGENTS.md
+
+akhook is an embeddable hook runtime for coding agents: an agent's hooks
+become events, rules answer them, answers go back in the agent's format.
+Concepts are in [docs/SPEC.md](docs/SPEC.md); read it first.
+
+## Layout
+
+```
+docs/                SPEC.md (concepts) and one doc per concept
+crates/
+  akhook-cond        condition solver over JSON; knows no events, no tests
+  akhook-std         standard tests (eq, one_of, glob, regex, argv)
+  akhook-schema      data model: Event, Answer, Capabilities
+  akhook-core        rules: Rule, RuleSet, the event's fields
+  akhook-agent       the Agent and Call traits adapters implement
+  akhook-<agent>     one adapter per agent (a provider)
+```
+
+## Boundaries
+
+- Adapters translate: agent input → `Event`, `Answer` → agent output. They
+  never see rules and do no IO.
+- `akhook-core` judges. It knows no agent formats and does no IO.
+- The host wires them (`receive` → ask the rules → `reply`) and does IO.
+- Adapters and core never depend on each other; both depend on
+  `akhook-schema`. Split crates to force a boundary, not for size.
+- Everything builds for `wasm32-unknown-unknown`.
+
+## Provider crates
+
+```
+crates/akhook-<agent>/
+  src/types.rs       the agent's own types: each hook's input (a type per
+                     hook) and the hook output; data only
+  src/<kind>.rs      one module per kind of hook: `impl Hook` with the
+                     event in its input and its reply, side by side
+  src/lib.rs         which type reads which hook (one match), capabilities
+  SPEC.md            the hook → moment mapping, and the choices made
+  TODO.md            what is known and left open
+  tests/             input → event, answer → output, one rule end to end
+```
+
+- Map hooks onto the eight moments; don't add moments for one agent.
+- What the agent cannot carry is dropped with a diagnostic, never silently.
+- Trust the agent's input: read what you need, don't validate it for the
+  agent.
+- Keep each hook's knowledge in one place; prefer a type plus one match
+  over tables, registries or parallel matches.
+
+## Code
+
+- Validation goes through garde; report every problem with where it is.
+- New tests belong in `akhook-std` (or a crate like it) as a `Matcher`,
+  never in the solver.
+- Docs and code comments are in English.
+
+## Checks
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --workspace --target wasm32-unknown-unknown
+```
