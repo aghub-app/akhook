@@ -6,5 +6,5 @@ mod capabilities;
 mod event;
 
 pub use answer::{Answer, Decision, Hit};
-pub use capabilities::Capabilities;
-pub use event::{Command, Event, File, FileAction, Kind, Tool, ToolKind};
+pub use capabilities::{Capabilities, Effects};
+pub use event::{Command, Event, File, FileAction, Moment, Scope, Subagent, Tool, ToolKind, Turn};

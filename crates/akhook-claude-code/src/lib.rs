@@ -12,7 +12,7 @@ mod tool;
 mod types;
 
 use akhook_agent::{Agent, Call, HookError, Output};
-use akhook_schema::{Answer, Capabilities, Event, Kind};
+use akhook_schema::{Answer, Capabilities, Decision, Effects, Event, Moment};
 use serde::de::DeserializeOwned;
 
 use types::Reply;
@@ -58,43 +58,26 @@ impl Agent for ClaudeCode {
     }
 
     fn capabilities(&self) -> Capabilities {
-        use Kind::*;
-        Capabilities {
-            events: vec![
-                ToolBefore,
-                ToolAfter,
-                ToolFailed,
-                Permission,
-                Prompt,
-                Stop,
-                SubagentStop,
-                SubagentStart,
-                SessionStart,
-                SessionEnd,
-                CompactBefore,
-                CompactAfter,
-                Notification,
-            ],
-            ask: true,
-            rewrite_input: true,
-            replace_output: false,
-            context: vec![
-                ToolBefore,
-                ToolAfter,
-                ToolFailed,
-                Prompt,
-                SubagentStart,
-                SessionStart,
-            ],
-            deny: vec![
-                ToolBefore,
-                ToolAfter,
-                Permission,
-                Prompt,
-                Stop,
-                SubagentStop,
-            ],
-        }
+        use Decision::*;
+        use Moment::*;
+        let effects = |decide: &[Decision], context, replace| Effects {
+            decide: decide.to_vec(),
+            context,
+            replace,
+        };
+        Capabilities(
+            [
+                (SessionBefore, effects(&[], true, false)),
+                (SessionAfter, effects(&[], false, false)),
+                (TurnBefore, effects(&[Deny], true, false)),
+                (TurnAfter, effects(&[Deny], false, false)),
+                (ToolBefore, effects(&[Allow, Ask, Deny], true, true)),
+                (ToolAfter, effects(&[Deny], true, true)),
+                (CompactBefore, effects(&[Deny], false, false)),
+                (CompactAfter, effects(&[], false, false)),
+            ]
+            .into(),
+        )
     }
 
     fn receive(&self, hook: &str, stdin: &str) -> Result<Box<dyn Call>, HookError> {
@@ -111,7 +94,6 @@ impl Agent for ClaudeCode {
             types::SessionEnd::NAME => receive::<types::SessionEnd>(stdin),
             types::PreCompact::NAME => receive::<types::PreCompact>(stdin),
             types::PostCompact::NAME => receive::<types::PostCompact>(stdin),
-            types::Notification::NAME => receive::<types::Notification>(stdin),
             _ => {
                 return Err(HookError::UnknownHook {
                     agent: NAME,

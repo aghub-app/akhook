@@ -13,7 +13,7 @@ fn try_rules(rules: Value) -> Result<RuleSet, garde::Report> {
 
 fn tool(tool: Value) -> Event {
     serde_json::from_value(json!({
-        "kind": "tool.before", "agent": "codex", "cwd": "/repo", "tool": tool
+        "on": "tool.before", "agent": "codex", "cwd": "/repo", "tool": tool
     }))
     .unwrap()
 }
@@ -90,19 +90,19 @@ fn a_files_fields_come_from_the_same_file() {
     }]));
     // The .rs file adds nothing bad; the unwrap is in a file that is not .rs.
     let crossed = edit(json!([
-        {"path": "src/lib.rs", "action": "modify", "added": "let x = y?;"},
-        {"path": "notes.md", "action": "modify", "added": "call .unwrap() here"}
+        {"path": "src/lib.rs", "action": "write", "added": "let x = y?;"},
+        {"path": "notes.md", "action": "write", "added": "call .unwrap() here"}
     ]));
     assert_eq!(set.answer(&crossed).decision, None);
 
     let generated = edit(json!([
-        {"path": "src/generated/api.rs", "action": "create", "added": "x.unwrap()"}
+        {"path": "src/generated/api.rs", "action": "write", "added": "x.unwrap()"}
     ]));
     assert_eq!(set.answer(&generated).decision, None);
 
     let bad = edit(json!([
-        {"path": "README.md", "action": "modify", "added": "x.unwrap()"},
-        {"path": "src/main.rs", "action": "modify", "added": "x.unwrap()"}
+        {"path": "README.md", "action": "write", "added": "x.unwrap()"},
+        {"path": "src/main.rs", "action": "write", "added": "x.unwrap()"}
     ]));
     assert_eq!(set.answer(&bad).decision, Some(Decision::Deny));
 }
@@ -117,8 +117,8 @@ fn file_rules_hold_on_no_call_without_files() {
     }]));
     assert_eq!(set.answer(&shell("ls", json!([["ls"]]))).decision, None);
     let outside = edit(json!([
-        {"path": "src/a.rs", "action": "modify"},
-        {"path": "build.rs", "action": "modify"}
+        {"path": "src/a.rs", "action": "write"},
+        {"path": "build.rs", "action": "write"}
     ]));
     assert_eq!(set.answer(&outside).decision, Some(Decision::Ask));
 }
@@ -163,9 +163,9 @@ fn tool_input_and_context() {
              {"match": {"field": "tool.input.target.env", "test": {"one_of": ["prod", "production"]}}}
          ]},
          "then": {"ask": "deploying to production"}},
-        {"id": "remind", "on": "prompt", "then": {"context": "run the tests"}},
-        {"id": "remind-more", "on": "prompt",
-         "when": {"match": {"field": "prompt", "test": {"regex": "(?i)deploy"}}},
+        {"id": "remind", "on": "turn.before", "then": {"context": "run the tests"}},
+        {"id": "remind-more", "on": "turn.before",
+         "when": {"match": {"field": "turn.prompt", "test": {"regex": "(?i)deploy"}}},
          "then": {"context": "deploys need a changelog"}}
     ]));
     let deploy = |env: &str| {
@@ -176,7 +176,7 @@ fn tool_input_and_context() {
 
     let prompt = |text: &str| -> Event {
         serde_json::from_value(
-            json!({"kind": "prompt", "agent": "claude", "cwd": "/repo", "prompt": text}),
+            json!({"on": "turn.before", "agent": "claude", "cwd": "/repo", "turn": {"prompt": text}}),
         )
         .unwrap()
     };
@@ -203,7 +203,7 @@ fn problems(rules: Value) -> Vec<String> {
 fn every_problem_is_reported_by_where_it_is() {
     let when = |field: &str, test: Value| json!({"match": {"field": field, "test": test}});
     let mut found = problems(json!([
-        {"id": " ", "on": "stop", "then": {"ask": "?"}},
+        {"id": " ", "on": "turn.after", "then": {"ask": "?"}},
         {"id": "r", "on": "tool.before", "when": when("file.name", json!({"eq": "x"})),
          "then": {"deny": ""}},
         {"id": "r", "on": "tool.before", "when": when("tool.kind", json!({"eq": "raed"})),
@@ -212,7 +212,7 @@ fn every_problem_is_reported_by_where_it_is() {
          "then": "allow"},
         {"id": "t", "on": "tool.before", "when": when("file.path", json!({"argv": ["git"]})),
          "then": "allow"},
-        {"id": "u", "on": "prompt", "when": when("prompt", json!({"regex": "("})),
+        {"id": "u", "on": "turn.before", "when": when("turn.prompt", json!({"regex": "("})),
          "then": {"context": "x"}}
     ]));
     found.sort();
@@ -222,7 +222,7 @@ fn every_problem_is_reported_by_where_it_is() {
         .unwrap()
         .clone();
     assert!(
-        regex_error.starts_with("rules[5].when: regex on prompt: invalid regex \"(\""),
+        regex_error.starts_with("rules[5].when: regex on turn.prompt: invalid regex \"(\""),
         "{regex_error}"
     );
     found.retain(|p| !p.starts_with("rules[5]"));
@@ -231,12 +231,60 @@ fn every_problem_is_reported_by_where_it_is() {
         [
             "rules: two rules are called \"r\"",
             "rules[0].id: must not be blank",
-            "rules[0].then: ask means nothing on \"stop\"",
+            "rules[0].then: ask means nothing on \"turn.after\"",
             "rules[1].then: must not be blank",
             "rules[1].when: unknown field \"file.name\"",
             "rules[2].when: eq on tool.kind: \"raed\" is not one of [\"read\", \"edit\", \"shell\", \"search\", \"web\", \"mcp\", \"other\"]",
             "rules[3].when: regex does not apply to command.argv, which holds an array of strings",
             "rules[4].when: argv does not apply to file.path, which holds a string",
         ]
+    );
+}
+
+#[test]
+fn rules_read_what_a_call_did_and_where() {
+    let set = rules(json!([
+        {"id": "flaky-tests", "on": "tool.after",
+         "when": {"match": {"field": "tool.error", "test": {"regex": "timed out"}}},
+         "then": {"context": "the test suite is flaky; rerun once before digging in"}},
+        {"id": "no-secrets-out", "on": "tool.after",
+         "when": {"match": {"field": "tool.output.stdout", "test": {"regex": "AKIA[0-9A-Z]{16}"}}},
+         "then": {"deny": "the output has an AWS key"}},
+        {"id": "reviewer-reads-only", "on": "tool.before",
+         "when": {"all": [
+             {"match": {"field": "scope.subagent.type", "test": {"eq": "reviewer"}}},
+             {"match": {"field": "tool.kind", "test": {"eq": "edit"}}}
+         ]},
+         "then": {"deny": "the reviewer reads, it does not edit"}}
+    ]));
+    let after = |tool: Value| -> Event {
+        serde_json::from_value(
+            json!({"on": "tool.after", "agent": "pi", "cwd": "/repo", "tool": tool}),
+        )
+        .unwrap()
+    };
+    let failed = after(json!({"name": "bash", "kind": "shell", "error": "cargo test timed out"}));
+    assert_eq!(set.answer(&failed).context.len(), 1);
+    let leaked = after(json!({"name": "bash", "kind": "shell",
+                              "output": {"stdout": "key=AKIAABCDEFGHIJKLMNOP"}}));
+    assert_eq!(set.answer(&leaked).decision, Some(Decision::Deny));
+
+    let edit_in = |subagent: Value| -> Event {
+        serde_json::from_value(json!({
+            "on": "tool.before", "agent": "claude-code", "cwd": "/repo",
+            "scope": {"session": "s", "subagent": subagent},
+            "tool": {"name": "Edit", "kind": "edit"}
+        }))
+        .unwrap()
+    };
+    assert_eq!(
+        set.answer(&edit_in(json!({"id": "a1", "type": "reviewer"})))
+            .decision,
+        Some(Decision::Deny)
+    );
+    assert_eq!(
+        set.answer(&edit_in(json!({"id": "a2", "type": "coder"})))
+            .decision,
+        None
     );
 }

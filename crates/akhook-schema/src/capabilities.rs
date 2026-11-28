@@ -1,21 +1,21 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-use crate::Kind;
+use crate::{Decision, Moment};
 
-/// What an agent can do with an answer. What it cannot do is lowered to
-/// what it can, or dropped with a diagnostic.
+/// What an agent can do with an answer, moment by moment. A moment it does
+/// not list, it never sends.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct Capabilities {
-    /// The events it sends.
-    pub events: Vec<Kind>,
-    /// It asks the user about a tool call when told to.
-    pub ask: bool,
-    /// It runs a tool call with rewritten input.
-    pub rewrite_input: bool,
-    /// It shows the model a replaced tool result.
-    pub replace_output: bool,
-    /// The events on which it gives the model context.
-    pub context: Vec<Kind>,
-    /// The events on which a deny holds the agent back.
-    pub deny: Vec<Kind>,
+pub struct Capabilities(pub BTreeMap<Moment, Effects>);
+
+/// What an answer can do at one moment.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Effects {
+    /// The decisions it carries.
+    pub decide: Vec<Decision>,
+    /// It gives the model context.
+    pub context: bool,
+    /// It takes a replacement.
+    pub replace: bool,
 }

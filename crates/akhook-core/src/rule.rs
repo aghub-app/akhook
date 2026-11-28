@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use akhook_cond::{Compiled, Cond, Matchers};
-use akhook_schema::{Answer, Decision, Event, Hit, Kind};
+use akhook_schema::{Answer, Decision, Event, Hit, Moment};
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +17,7 @@ pub struct Rule {
     #[garde(custom(not_blank))]
     pub id: String,
     #[garde(skip)]
-    pub on: Kind,
+    pub on: Moment,
     /// Without one, the rule holds on every `on` event.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[garde(custom(compiles))]
@@ -68,17 +68,14 @@ impl Outcome {
         }
     }
 
-    /// Whether the outcome means anything on the event.
-    fn fits(&self, kind: Kind) -> bool {
-        use Kind::*;
+    /// Whether the outcome means anything at the moment.
+    fn fits(&self, on: Moment) -> bool {
+        use Moment::*;
         match self {
-            Self::Deny(_) => matches!(
-                kind,
-                ToolBefore | ToolAfter | Permission | Prompt | Stop | SubagentStop
-            ),
-            Self::Ask(_) => kind == ToolBefore,
-            Self::Allow => matches!(kind, ToolBefore | Permission),
-            Self::Context(_) => !matches!(kind, SessionEnd | CompactAfter | Notification),
+            // Nothing is left to keep from happening or standing.
+            Self::Deny(_) => !matches!(on, SessionAfter | CompactAfter),
+            Self::Ask(_) | Self::Allow => on == ToolBefore,
+            Self::Context(_) => on != SessionAfter,
         }
     }
 }
@@ -104,10 +101,10 @@ fn compiles(when: &Option<Cond>, matchers: &Matchers) -> garde::Result {
     }
 }
 
-fn fits(on: Kind) -> impl FnOnce(&Outcome, &Matchers) -> garde::Result {
+fn fits(on: Moment) -> impl FnOnce(&Outcome, &Matchers) -> garde::Result {
     move |then, _| {
         if !then.fits(on) {
-            let on = serde_json::to_value(on).expect("kinds serialize");
+            let on = serde_json::to_value(on).expect("moments serialize");
             return Err(garde::Error::new(format!(
                 "{} means nothing on {on}",
                 then.name()
@@ -168,7 +165,7 @@ impl RuleSet {
         let mut answer = Answer::default();
         let mut hits = Vec::new();
         for (rule, when) in &self.rules {
-            if rule.on != event.kind {
+            if rule.on != event.on {
                 continue;
             }
             let holds = when.as_ref().is_none_or(|when| when.holds(&value));

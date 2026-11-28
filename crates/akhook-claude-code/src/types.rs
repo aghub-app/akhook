@@ -2,7 +2,7 @@
 //! may print.
 
 use akhook_agent::{Output, reason};
-use akhook_schema::{Answer, Decision, Event, Kind};
+use akhook_schema::{Answer, Decision, Event, Moment, Scope, Subagent};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -14,6 +14,11 @@ pub struct Common {
     pub cwd: String,
     #[serde(default)]
     pub session_id: Option<String>,
+    /// Set when the hook fires in a subagent.
+    #[serde(default)]
+    pub agent_id: Option<String>,
+    #[serde(default)]
+    pub agent_type: Option<String>,
 }
 
 /// What the tool hooks get.
@@ -24,6 +29,14 @@ pub struct ToolCall {
     pub tool_name: String,
     #[serde(default)]
     pub tool_input: Value,
+    #[serde(default)]
+    pub tool_use_id: Option<String>,
+    /// PostToolUse's.
+    #[serde(default)]
+    pub tool_response: Option<Value>,
+    /// PostToolUseFailure's.
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 /// What the stop hooks get.
@@ -33,6 +46,9 @@ pub struct Stopping {
     pub common: Common,
     #[serde(default)]
     pub last_assistant_message: Option<String>,
+    /// Claude Code goes on because a stop hook kept it from stopping.
+    #[serde(default)]
+    pub stop_hook_active: bool,
 }
 
 // The hooks, each with its input.
@@ -41,13 +57,13 @@ pub struct Stopping {
 pub struct PreToolUse(pub ToolCall);
 
 #[derive(Debug, Deserialize)]
+pub struct PermissionRequest(pub ToolCall);
+
+#[derive(Debug, Deserialize)]
 pub struct PostToolUse(pub ToolCall);
 
 #[derive(Debug, Deserialize)]
 pub struct PostToolUseFailure(pub ToolCall);
-
-#[derive(Debug, Deserialize)]
-pub struct PermissionRequest(pub ToolCall);
 
 #[derive(Debug, Deserialize)]
 pub struct UserPromptSubmit {
@@ -63,10 +79,10 @@ pub struct Stop(pub Stopping);
 pub struct SubagentStop(pub Stopping);
 
 #[derive(Debug, Deserialize)]
-pub struct SubagentStart(pub Common);
+pub struct SessionStart(pub Common);
 
 #[derive(Debug, Deserialize)]
-pub struct SessionStart(pub Common);
+pub struct SubagentStart(pub Common);
 
 #[derive(Debug, Deserialize)]
 pub struct SessionEnd(pub Common);
@@ -77,20 +93,22 @@ pub struct PreCompact(pub Common);
 #[derive(Debug, Deserialize)]
 pub struct PostCompact(pub Common);
 
-#[derive(Debug, Deserialize)]
-pub struct Notification(pub Common);
-
 impl Common {
-    pub fn event(&self, kind: Kind) -> Result<Event, String> {
+    pub fn event(&self, on: Moment) -> Result<Event, String> {
         Ok(Event {
-            kind,
+            on,
             agent: NAME.to_owned(),
             cwd: self.cwd.clone(),
-            session: self.session_id.clone(),
-            turn: None,
+            scope: Scope {
+                session: self.session_id.clone(),
+                turn: None,
+                subagent: self.agent_id.clone().map(|id| Subagent {
+                    id,
+                    kind: self.agent_type.clone(),
+                }),
+            },
             tool: None,
-            prompt: None,
-            last_message: None,
+            turn: None,
         })
     }
 }
@@ -117,6 +135,12 @@ pub struct Specific {
     pub permission_decision: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permission_decision_reason: Option<String>,
+    /// PreToolUse's: the input the tool runs with instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_input: Option<Value>,
+    /// PostToolUse's: the output the model sees instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_tool_output: Option<Value>,
     /// PermissionRequest's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decision: Option<Verdict>,
@@ -126,9 +150,14 @@ pub struct Specific {
 
 /// A permission request's decision.
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Verdict {
     /// allow or deny.
     pub behavior: &'static str,
+    /// On allow: the input the tool runs with instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_input: Option<Value>,
+    /// On deny.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
@@ -141,7 +170,7 @@ pub struct Reply {
 }
 
 impl Reply {
-    /// Context where the hook takes it; no decision.
+    /// Context where the hook takes it, and nothing else yet.
     pub fn context(name: &'static str, answer: &Answer, takes_context: bool) -> Self {
         let mut reply = Self {
             name,
@@ -158,17 +187,18 @@ impl Reply {
         reply
     }
 
-    /// Context, and no decision at all.
+    /// Context where the hook takes it, no decision, no replacement.
     pub fn quiet(name: &'static str, answer: &Answer, takes_context: bool) -> Self {
         let mut reply = Self::context(name, answer, takes_context);
         if let Some(decision) = answer.decision {
-            reply.cannot(decision);
+            reply.cannot(decision_name(decision));
         }
+        reply.no_replace(answer);
         reply
     }
 
     /// A deny as Claude Code's top-level `decision: "block"` with the
-    /// reason; what that does depends on the hook.
+    /// reason; what that does depends on the hook. No replacement.
     pub fn decision_block(name: &'static str, answer: &Answer, takes_context: bool) -> Self {
         let mut reply = Self::context(name, answer, takes_context);
         match answer.decision {
@@ -177,7 +207,7 @@ impl Reply {
                 reply.output.decision = Some("block");
                 reply.output.reason = Some(reason(answer));
             }
-            Some(decision) => reply.cannot(decision),
+            Some(decision) => reply.cannot(decision_name(decision)),
         }
         reply
     }
@@ -193,9 +223,15 @@ impl Reply {
             })
     }
 
-    pub fn cannot(&mut self, decision: Decision) {
-        self.dropped
-            .push(format!("{} on {}", decision_name(decision), self.name));
+    /// The answer's replacement, which the hook does not take.
+    pub fn no_replace(&mut self, answer: &Answer) {
+        if answer.replace.is_some() {
+            self.cannot("replace");
+        }
+    }
+
+    pub fn cannot(&mut self, what: &str) {
+        self.dropped.push(format!("{what} on {}", self.name));
     }
 
     pub fn output(self) -> Output {

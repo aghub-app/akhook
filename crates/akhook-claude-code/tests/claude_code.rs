@@ -1,7 +1,7 @@
 use akhook_agent::{Agent, HookError, Output};
 use akhook_claude_code::ClaudeCode;
 use akhook_core::{Rule, RuleSet};
-use akhook_schema::{Answer, Decision, Event, FileAction, Hit, Kind, ToolKind};
+use akhook_schema::{Answer, Decision, Event, FileAction, Hit, Moment, ToolKind};
 use serde_json::{Value, json};
 
 fn input(hook: &str, fields: Value) -> String {
@@ -54,6 +54,14 @@ fn answer(decision: Option<Decision>, context: &[&str]) -> Answer {
             .into_iter()
             .collect(),
         context: context.iter().map(|c| c.to_string()).collect(),
+        replace: None,
+    }
+}
+
+fn replacing(value: Value) -> Answer {
+    Answer {
+        replace: Some(value),
+        ..Answer::default()
     }
 }
 
@@ -63,14 +71,16 @@ fn tool_calls_become_events() {
         "PreToolUse",
         tool_call("Bash", json!({"command": "git push -f"})),
     );
-    assert_eq!(bash.kind, Kind::ToolBefore);
+    assert_eq!(bash.on, Moment::ToolBefore);
     assert_eq!(
         (bash.agent.as_str(), bash.cwd.as_str()),
         ("claude-code", "/repo")
     );
-    assert_eq!(bash.session.as_deref(), Some("s-1"));
+    assert_eq!(bash.scope.session.as_deref(), Some("s-1"));
+    assert_eq!(bash.scope.subagent, None);
     let tool = bash.tool.unwrap();
     assert_eq!((tool.name.as_str(), tool.kind), ("Bash", ToolKind::Shell));
+    assert_eq!(tool.id.as_deref(), Some("toolu_1"));
     assert_eq!(tool.command.unwrap().text, "git push -f");
 
     let edit = event(
@@ -81,9 +91,21 @@ fn tool_calls_become_events() {
         ),
     );
     let file = &edit.tool.unwrap().files[0];
-    assert_eq!(file.path, "src/lib.rs");
-    assert_eq!(file.action, FileAction::Modify);
+    assert_eq!(
+        (file.path.as_str(), file.action),
+        ("src/lib.rs", FileAction::Write)
+    );
     assert_eq!(file.added.as_deref(), Some("b"));
+
+    let read = event(
+        "PreToolUse",
+        tool_call("Read", json!({"file_path": "/repo/README.md"})),
+    );
+    let file = &read.tool.unwrap().files[0];
+    assert_eq!(
+        (file.path.as_str(), file.action),
+        ("README.md", FileAction::Read)
+    );
 
     let outside = event(
         "PreToolUse",
@@ -113,22 +135,76 @@ fn tool_calls_become_events() {
     let tool = mcp.tool.unwrap();
     assert_eq!(tool.kind, ToolKind::Mcp);
     assert_eq!(tool.input, json!({"to": "prod"}));
+
+    let permission = event(
+        "PermissionRequest",
+        tool_call("Bash", json!({"command": "ls"})),
+    );
+    assert_eq!(permission.on, Moment::ToolBefore);
 }
 
 #[test]
-fn lifecycle_hooks_become_events() {
-    let prompt = event("UserPromptSubmit", json!({"prompt": "fix it"}));
+fn what_a_call_did_comes_after_it() {
+    let mut done = tool_call("Bash", json!({"command": "ls"}));
+    done["tool_response"] = json!({"stdout": "a b", "stderr": ""});
+    let after = event("PostToolUse", done).tool.unwrap();
+    assert_eq!(after.output, Some(json!({"stdout": "a b", "stderr": ""})));
+    assert_eq!(after.error, None);
+
+    let mut failed = tool_call("Bash", json!({"command": "make"}));
+    failed["error"] = json!("make: *** no rule");
+    let failed = event("PostToolUseFailure", failed);
+    assert_eq!(failed.on, Moment::ToolAfter);
     assert_eq!(
-        (prompt.kind, prompt.prompt.as_deref()),
-        (Kind::Prompt, Some("fix it"))
+        failed.tool.unwrap().error.as_deref(),
+        Some("make: *** no rule")
     );
+}
+
+#[test]
+fn turns_and_sessions_become_events() {
+    let prompt = event("UserPromptSubmit", json!({"prompt": "fix it"}));
+    assert_eq!(prompt.on, Moment::TurnBefore);
+    assert_eq!(prompt.turn.unwrap().prompt.as_deref(), Some("fix it"));
+
     let stop = event(
         "Stop",
-        json!({"stop_hook_active": false, "last_assistant_message": "done"}),
+        json!({"stop_hook_active": true, "last_assistant_message": "done"}),
+    );
+    assert_eq!(stop.on, Moment::TurnAfter);
+    let turn = stop.turn.unwrap();
+    assert_eq!(
+        (turn.message.as_deref(), turn.continued),
+        (Some("done"), true)
+    );
+
+    let subagent = json!({"agent_id": "a-7", "agent_type": "reviewer"});
+    let sub_stop = event("SubagentStop", subagent.clone());
+    assert_eq!(sub_stop.on, Moment::TurnAfter);
+    let scope = sub_stop.scope.subagent.unwrap();
+    assert_eq!(
+        (scope.id.as_str(), scope.kind.as_deref()),
+        ("a-7", Some("reviewer"))
+    );
+    let sub_start = event("SubagentStart", subagent);
+    assert_eq!(sub_start.on, Moment::SessionBefore);
+    assert!(sub_start.scope.subagent.is_some());
+
+    assert_eq!(
+        event("SessionStart", json!({"source": "startup"})).on,
+        Moment::SessionBefore
     );
     assert_eq!(
-        (stop.kind, stop.last_message.as_deref()),
-        (Kind::Stop, Some("done"))
+        event("SessionEnd", json!({"reason": "exit"})).on,
+        Moment::SessionAfter
+    );
+    assert_eq!(
+        event("PreCompact", json!({"trigger": "auto"})).on,
+        Moment::CompactBefore
+    );
+    assert_eq!(
+        event("PostCompact", json!({"trigger": "auto"})).on,
+        Moment::CompactAfter
     );
 }
 
@@ -139,7 +215,7 @@ fn bad_input_is_refused() {
         Err(error) => error,
     };
     assert!(matches!(
-        refused("BeforeLunch", &input("BeforeLunch", json!({}))),
+        refused("Notification", &input("Notification", json!({}))),
         HookError::UnknownHook { .. }
     ));
     assert!(matches!(
@@ -203,6 +279,41 @@ fn answers_become_hook_output() {
 }
 
 #[test]
+fn a_replacement_goes_where_the_hook_takes_one() {
+    let bash = tool_call("Bash", json!({"command": "rm -rf build"}));
+    let (_, rewritten) = call(
+        "PreToolUse",
+        bash.clone(),
+        replacing(json!({"command": "rm -rf ./build"})),
+    );
+    assert_eq!(
+        stdout(&rewritten)["hookSpecificOutput"]["updatedInput"],
+        json!({"command": "rm -rf ./build"})
+    );
+
+    let (_, redacted) = call(
+        "PostToolUse",
+        bash,
+        replacing(json!({"stdout": "[redacted]"})),
+    );
+    assert_eq!(
+        stdout(&redacted)["hookSpecificOutput"]["updatedToolOutput"],
+        json!({"stdout": "[redacted]"})
+    );
+
+    let (_, ignored) = call(
+        "UserPromptSubmit",
+        json!({"prompt": "hi"}),
+        replacing(json!("hello")),
+    );
+    assert_eq!(stdout(&ignored), Value::Null);
+    assert_eq!(
+        ignored.diagnostics,
+        ["Claude Code takes no replace on UserPromptSubmit"]
+    );
+}
+
+#[test]
 fn rules_answer_claude_code() {
     let rules: Vec<Rule> = serde_json::from_value(json!([{
         "id": "no-env",
@@ -232,29 +343,14 @@ fn rules_answer_claude_code() {
 }
 
 #[test]
-fn capabilities_follow_the_hooks() {
+fn capabilities_cover_every_moment() {
     let caps = ClaudeCode.capabilities();
-    assert_eq!(caps.events.len(), 13);
+    assert_eq!(caps.0.len(), 8);
+    let tool_before = &caps.0[&Moment::ToolBefore];
     assert_eq!(
-        caps.context,
-        [
-            Kind::ToolBefore,
-            Kind::ToolAfter,
-            Kind::ToolFailed,
-            Kind::Prompt,
-            Kind::SubagentStart,
-            Kind::SessionStart
-        ]
+        tool_before.decide,
+        [Decision::Allow, Decision::Ask, Decision::Deny]
     );
-    assert_eq!(
-        caps.deny,
-        [
-            Kind::ToolBefore,
-            Kind::ToolAfter,
-            Kind::Permission,
-            Kind::Prompt,
-            Kind::Stop,
-            Kind::SubagentStop
-        ]
-    );
+    assert!(tool_before.context && tool_before.replace);
+    assert_eq!(caps.0[&Moment::TurnAfter].decide, [Decision::Deny]);
 }

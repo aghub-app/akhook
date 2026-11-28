@@ -14,30 +14,41 @@ impl Fields for EventFields {
                 ty,
             })
         };
+        let json = |root: &str, rest: &str| {
+            if rest.split('.').any(str::is_empty) {
+                return None;
+            }
+            let path = rest
+                .split('.')
+                .fold(Path::parse(root), |path, key| path.key(key));
+            Some(Field {
+                path,
+                ty: Type::Any,
+            })
+        };
         match name {
-            "agent" | "cwd" | "session" | "turn" | "prompt" | "last_message" => {
+            "agent" | "cwd" | "scope.session" | "scope.turn" | "scope.subagent.id" => {
                 field(name, Type::String)
             }
-            "tool.name" => field("tool.name", Type::String),
+            "scope.subagent.type" => field("scope.subagent.type", Type::String),
+            "tool.id" | "tool.name" | "tool.error" => field(name, Type::String),
             "tool.kind" => field("tool.kind", choice(&ToolKind::ALL)),
-            "tool.input" => field("tool.input", Type::Any),
+            "tool.input" | "tool.output" => field(name, Type::Any),
             "file.path" => field("tool.files[].path", Type::String),
             "file.action" => field("tool.files[].action", choice(&FileAction::ALL)),
             "file.added" => field("tool.files[].added", Type::String),
             "command.text" => field("tool.command.text", Type::String),
             "command.argv" => field("tool.command.argv[]", Type::Array(Box::new(Type::String))),
+            "turn.prompt" | "turn.message" => field(name, Type::String),
+            "turn.continued" => field("turn.continued", Type::Any),
             _ => {
-                let rest = name.strip_prefix("tool.input.")?;
-                if rest.split('.').any(str::is_empty) {
-                    return None;
+                if let Some(rest) = name.strip_prefix("tool.input.") {
+                    json("tool.input", rest)
+                } else if let Some(rest) = name.strip_prefix("tool.output.") {
+                    json("tool.output", rest)
+                } else {
+                    None
                 }
-                let path = rest
-                    .split('.')
-                    .fold(Path::parse("tool.input"), |path, key| path.key(key));
-                Some(Field {
-                    path,
-                    ty: Type::Any,
-                })
             }
         }
     }

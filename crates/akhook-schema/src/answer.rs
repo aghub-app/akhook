@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-/// Decisions from the most permissive: the strictest one wins.
+/// Whether the agent gets past the moment: on a `before`, whether the thing
+/// happens; on an `after`, whether what happened stands. From the most
+/// permissive: the strictest one wins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Decision {
@@ -27,4 +30,9 @@ pub struct Answer {
     pub hits: Vec<Hit>,
     /// Context for the model, in rule order.
     pub context: Vec<String>,
+    /// What to put in place of what the event is about: on a `before`, what
+    /// the agent is about to do (a tool's input); on an `after`, what it
+    /// did (a tool's output).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replace: Option<Value>,
 }
