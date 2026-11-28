@@ -7,7 +7,6 @@
 
 mod background;
 mod calls;
-mod exec;
 mod state;
 
 use std::{path::Path, sync::Arc};

@@ -8,8 +8,8 @@ export default defineConfig([
     on: "tool.after",
     when: ({ command }) => argv(command, ["npm", "install"]),
     background: true,
-    then: async (event, matches, { exec }) => {
-      await exec("sleep", ["0.2"]) // stands in for `npm audit`
+    then: async () => {
+      await new Promise((done) => setTimeout(done, 200)) // stands in for `npm audit`
       return context("npm audit: 2 moderate vulnerabilities in the packages just installed")
     },
   },

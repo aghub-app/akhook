@@ -1,5 +1,4 @@
-//! The answers under way, and what JS asks of the host during one: `exec`
-//! and `state`.
+//! The answers under way, and what JS asks of the host during one: `state`.
 
 use std::{
     collections::HashMap,
@@ -12,7 +11,7 @@ use std::{
 use akhook_schema::{Event, Moment};
 use serde_json::Value;
 
-use crate::{exec, state};
+use crate::state;
 
 pub struct Calls {
     under_way: Mutex<HashMap<String, Under>>,
@@ -89,14 +88,6 @@ impl Calls {
             .get_mut(&name)
             .ok_or_else(|| format!("no answer {name} under way"))?;
         match op {
-            "exec" => {
-                let cwd = under.event.cwd.clone();
-                drop(under_way);
-                exec::run(
-                    serde_json::from_value(args).map_err(|e| e.to_string())?,
-                    &cwd,
-                )
-            }
             "state" => {
                 let op: state::Op = serde_json::from_value(args).map_err(|e| e.to_string())?;
                 op.apply(

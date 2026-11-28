@@ -6,8 +6,8 @@ export default defineConfig([
   {
     id: "slow",
     on: "turn.before",
-    then: async (event, matches, { exec }) => {
-      await exec("sleep", ["0.3"])
+    then: async () => {
+      await new Promise((done) => setTimeout(done, 300))
       return context("checked")
     },
   },

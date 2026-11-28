@@ -69,11 +69,9 @@ const host = (op, args) => {
 }
 
 /// What a `then` function can do besides answering. `call` names the call,
-/// so the host knows which event it is for.
+/// so the host knows which event it is for. Commands, files and the rest
+/// come from the runtime's own modules (node:child_process, node:fs).
 const ctx = (call) => ({
-  /// Runs a command, in the event's cwd unless told otherwise:
-  /// { code, stdout, stderr }.
-  exec: async (command, args = [], options = {}) => host("exec", { call, command, args, ...options }),
   /// What rules keep: `run` (this event's rules), `turn`, `session`,
   /// `project` and `global`.
   state: Object.fromEntries(["run", "turn", "session", "project", "global"].map((scope) => [scope, store(call, scope)])),
