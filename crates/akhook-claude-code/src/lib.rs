@@ -1,154 +1,117 @@
 //! akhook's adapter for Claude Code.
 //!
-//! Each kind of hook has a module of type conversions, its input into an
-//! event and an answer into its output: [`tool`], [`prompt`], [`stop`] and
-//! [`session`]. Claude Code's own types are in [`types`]. This file says
-//! which conversions each hook uses and what it can carry, and runs a call:
-//! read, convert, ask the rules, convert back, write.
+//! A hook call is read into [`Hook`], one variant per Claude Code hook,
+//! chosen by the input's `hook_event_name`. Each variant's input type and
+//! what it means are in the module for its kind of hook: [`tool`],
+//! [`prompt`], [`stop`]; what they share, and the hooks akhook reads
+//! nothing more from, are in [`types`].
 
 mod prompt;
-mod session;
 mod stop;
 mod tool;
 mod types;
 
-use akhook_agent::{Agent, HookError, Output, Rules, Tools};
-use akhook_schema::{Answer, Capabilities, Decision, Event, Kind};
-use serde::{Serialize, de::DeserializeOwned};
+use akhook_agent::{Agent, Call, HookError, Output};
+use akhook_schema::{Answer, Capabilities, Event, Kind};
+use serde::Deserialize;
 
-pub use tool::tools;
+use types::{Plain, Reply};
 
-/// A Claude Code hook.
-pub(crate) struct Hook {
-    name: &'static str,
-    kind: Kind,
-    /// The decisions its output carries.
-    decisions: &'static [Decision],
-    /// Its output gives the model context.
-    context: bool,
-    run: Run,
-}
+pub struct ClaudeCode;
 
-type Run = fn(&Cx, &str, &Rules) -> Result<Output, String>;
+const NAME: &str = "claude-code";
 
-/// What a conversion may need besides the input.
-pub(crate) struct Cx<'a> {
-    hook: &'static Hook,
-    tools: &'a Tools,
-}
-
-/// A hook's conversions: its input into an event, an answer into its
-/// output. The rules are asked in between, here and nowhere else.
-pub(crate) trait Convert {
-    type Input: DeserializeOwned;
-    type Output: Serialize;
-
-    fn event(cx: &Cx, input: &Self::Input) -> Result<Event, String>;
-
-    fn output(cx: &Cx, input: &Self::Input, answer: &Answer) -> Self::Output;
-}
-
-/// One call of a hook: read the input, convert it, ask the rules, convert
-/// the answer, write the output.
-fn run<H: Convert>(cx: &Cx, input: &str, rules: &Rules) -> Result<Output, String> {
-    let input: H::Input = serde_json::from_str(input).map_err(|e| e.to_string())?;
-    let event = H::event(cx, &input)?;
-    let answer = rules(&event);
-    let output =
-        serde_json::to_value(H::output(cx, &input, &answer)).expect("hook output serializes");
-    let empty = output.as_object().is_some_and(|map| map.is_empty());
-    Ok(Output {
-        stdout: if empty {
-            String::new()
-        } else {
-            output.to_string()
-        },
-        exit_code: 0,
-        diagnostics: cx.hook.cannot(&answer),
-    })
+/// A Claude Code hook call, by its hook.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "hook_event_name")]
+enum Hook {
+    PreToolUse(tool::ToolCall),
+    PostToolUse(tool::ToolCall),
+    PostToolUseFailure(tool::ToolCall),
+    PermissionRequest(tool::ToolCall),
+    UserPromptSubmit(prompt::Prompt),
+    Stop(stop::Stop),
+    SubagentStop(stop::Stop),
+    SubagentStart(Plain),
+    SessionStart(Plain),
+    SessionEnd(Plain),
+    PreCompact(Plain),
+    PostCompact(Plain),
+    Notification(Plain),
 }
 
 impl Hook {
-    /// What of the answer the hook's output cannot carry.
-    fn cannot(&self, answer: &Answer) -> Vec<String> {
-        let mut cannot = Vec::new();
-        if let Some(decision) = answer.decision
-            && !self.decisions.contains(&decision)
-        {
-            let decision = serde_json::to_value(decision).expect("decisions serialize");
-            cannot.push(format!(
-                "Claude Code takes no {} on {}",
-                decision.as_str().unwrap_or_default(),
-                self.name
-            ));
+    fn event(&self) -> Result<Event, String> {
+        use Hook::*;
+        match self {
+            PreToolUse(call) => call.event(Kind::ToolBefore),
+            PostToolUse(call) => call.event(Kind::ToolAfter),
+            PostToolUseFailure(call) => call.event(Kind::ToolFailed),
+            PermissionRequest(call) => call.event(Kind::Permission),
+            UserPromptSubmit(prompt) => prompt.event(),
+            Stop(stop) => stop.event(Kind::Stop),
+            SubagentStop(stop) => stop.event(Kind::SubagentStop),
+            SubagentStart(plain) => plain.event(Kind::SubagentStart),
+            SessionStart(plain) => plain.event(Kind::SessionStart),
+            SessionEnd(plain) => plain.event(Kind::SessionEnd),
+            PreCompact(plain) => plain.event(Kind::CompactBefore),
+            PostCompact(plain) => plain.event(Kind::CompactAfter),
+            Notification(plain) => plain.event(Kind::Notification),
         }
-        if !answer.context.is_empty() && !self.context {
-            cannot.push(format!("Claude Code takes no context on {}", self.name));
+    }
+
+    fn reply(&self, answer: &Answer) -> Reply {
+        use Hook::*;
+        let name = self.name();
+        match self {
+            PreToolUse(_) => tool::pre_tool_use(name, answer),
+            PermissionRequest(_) => tool::permission_request(name, answer),
+            PostToolUse(_) | UserPromptSubmit(_) => Reply::block(name, answer, true),
+            Stop(_) | SubagentStop(_) => Reply::block(name, answer, false),
+            PostToolUseFailure(_) | SubagentStart(_) | SessionStart(_) => {
+                Reply::quiet(name, answer, true)
+            }
+            SessionEnd(_) | PreCompact(_) | PostCompact(_) | Notification(_) => {
+                Reply::quiet(name, answer, false)
+            }
         }
-        cannot
+    }
+
+    fn name(&self) -> &'static str {
+        use Hook::*;
+        match self {
+            PreToolUse(_) => "PreToolUse",
+            PostToolUse(_) => "PostToolUse",
+            PostToolUseFailure(_) => "PostToolUseFailure",
+            PermissionRequest(_) => "PermissionRequest",
+            UserPromptSubmit(_) => "UserPromptSubmit",
+            Stop(_) => "Stop",
+            SubagentStop(_) => "SubagentStop",
+            SubagentStart(_) => "SubagentStart",
+            SessionStart(_) => "SessionStart",
+            SessionEnd(_) => "SessionEnd",
+            PreCompact(_) => "PreCompact",
+            PostCompact(_) => "PostCompact",
+            Notification(_) => "Notification",
+        }
     }
 }
 
-const ALL: &[Decision] = &[Decision::Allow, Decision::Ask, Decision::Deny];
-const DENY: &[Decision] = &[Decision::Deny];
-const NONE: &[Decision] = &[];
-
-const fn hook(
-    name: &'static str,
-    kind: Kind,
-    decisions: &'static [Decision],
-    context: bool,
-    run: Run,
-) -> Hook {
-    Hook {
-        name,
-        kind,
-        decisions,
-        context,
-        run,
-    }
+/// A received call: its hook's input, and the event in it.
+struct Received {
+    hook: Hook,
+    event: Event,
 }
 
-#[rustfmt::skip]
-static HOOKS: [Hook; 13] = [
-    //    name                  event                decisions context
-    hook("PreToolUse",         Kind::ToolBefore,    ALL,  true,  run::<tool::PreToolUse>),
-    hook("PostToolUse",        Kind::ToolAfter,     DENY, true,  run::<tool::PostToolUse>),
-    hook("PostToolUseFailure", Kind::ToolFailed,    NONE, true,  run::<tool::PostToolUseFailure>),
-    hook("PermissionRequest",  Kind::Permission,    ALL,  false, run::<tool::PermissionRequest>),
-    hook("UserPromptSubmit",   Kind::Prompt,        DENY, true,  run::<prompt::UserPromptSubmit>),
-    hook("Stop",               Kind::Stop,          DENY, false, run::<stop::StopHook>),
-    hook("SubagentStop",       Kind::SubagentStop,  DENY, false, run::<stop::StopHook>),
-    hook("SubagentStart",      Kind::SubagentStart, NONE, true,  run::<session::Session>),
-    hook("SessionStart",       Kind::SessionStart,  NONE, true,  run::<session::Session>),
-    hook("SessionEnd",         Kind::SessionEnd,    NONE, false, run::<session::Session>),
-    hook("PreCompact",         Kind::CompactBefore, NONE, false, run::<session::Session>),
-    hook("PostCompact",        Kind::CompactAfter,  NONE, false, run::<session::Session>),
-    hook("Notification",       Kind::Notification,  NONE, false, run::<session::Session>),
-];
-
-pub struct ClaudeCode {
-    tools: Tools,
-}
-
-impl Default for ClaudeCode {
-    fn default() -> Self {
-        Self { tools: tools() }
-    }
-}
-
-impl ClaudeCode {
-    pub fn new() -> Self {
-        Self::default()
+impl Call for Received {
+    fn event(&self) -> &Event {
+        &self.event
     }
 
-    /// With other tools: Claude Code's own are [`tools()`], to add to.
-    pub fn with_tools(tools: Tools) -> Self {
-        Self { tools }
+    fn reply(self: Box<Self>, answer: &Answer) -> Output {
+        self.hook.reply(answer).output()
     }
 }
-
-const NAME: &str = "claude-code";
 
 impl Agent for ClaudeCode {
     fn name(&self) -> &'static str {
@@ -156,59 +119,58 @@ impl Agent for ClaudeCode {
     }
 
     fn capabilities(&self) -> Capabilities {
-        let kinds =
-            |pick: fn(&Hook) -> bool| HOOKS.iter().filter(|h| pick(h)).map(|h| h.kind).collect();
+        use Kind::*;
         Capabilities {
-            events: HOOKS.iter().map(|hook| hook.kind).collect(),
+            events: vec![
+                ToolBefore,
+                ToolAfter,
+                ToolFailed,
+                Permission,
+                Prompt,
+                Stop,
+                SubagentStop,
+                SubagentStart,
+                SessionStart,
+                SessionEnd,
+                CompactBefore,
+                CompactAfter,
+                Notification,
+            ],
             ask: true,
             rewrite_input: true,
             replace_output: false,
-            context: kinds(|hook| hook.context),
-            deny: kinds(|hook| hook.decisions.contains(&Decision::Deny)),
+            context: vec![
+                ToolBefore,
+                ToolAfter,
+                ToolFailed,
+                Prompt,
+                SubagentStart,
+                SessionStart,
+            ],
+            deny: vec![
+                ToolBefore,
+                ToolAfter,
+                Permission,
+                Prompt,
+                Stop,
+                SubagentStop,
+            ],
         }
     }
 
-    fn hook(&self, name: &str, input: &str, rules: &Rules) -> Result<Output, HookError> {
-        let hook =
-            HOOKS
-                .iter()
-                .find(|hook| hook.name == name)
-                .ok_or_else(|| HookError::UnknownHook {
-                    agent: NAME,
-                    hook: name.to_owned(),
-                })?;
-        let cx = Cx {
-            hook,
-            tools: &self.tools,
-        };
-        (hook.run)(&cx, input, rules).map_err(|reason| HookError::Invalid {
-            hook: name.to_owned(),
+    fn receive(&self, hook: &str, stdin: &str) -> Result<Box<dyn Call>, HookError> {
+        let invalid = |reason: String| HookError::Invalid {
+            hook: hook.to_owned(),
             reason,
-        })
-    }
-}
-
-impl types::Common {
-    /// The event, with what every hook's input says.
-    fn event(&self, cx: &Cx) -> Result<Event, String> {
-        let hook = cx.hook.name;
-        if let Some(given) = &self.hook_event_name
-            && given != hook
-        {
-            return Err(format!("hook_event_name is {given}"));
+        };
+        let parsed: Hook = serde_json::from_str(stdin).map_err(|e| invalid(e.to_string()))?;
+        if parsed.name() != hook {
+            return Err(invalid(format!("the input is for {}", parsed.name())));
         }
-        if !self.cwd.starts_with('/') {
-            return Err(format!("cwd {:?} is not absolute", self.cwd));
-        }
-        Ok(Event {
-            kind: cx.hook.kind,
-            agent: NAME.to_owned(),
-            cwd: self.cwd.clone(),
-            session: self.session_id.clone(),
-            turn: None,
-            tool: None,
-            prompt: None,
-            last_message: None,
-        })
+        let event = parsed.event().map_err(invalid)?;
+        Ok(Box::new(Received {
+            hook: parsed,
+            event,
+        }))
     }
 }

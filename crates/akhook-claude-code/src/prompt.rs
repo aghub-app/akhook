@@ -1,26 +1,21 @@
 //! UserPromptSubmit.
 
-use akhook_schema::{Answer, Event};
+use akhook_schema::{Event, Kind};
+use serde::Deserialize;
 
-use crate::{
-    Convert, Cx,
-    types::{BlockOutput, PromptSubmit},
-};
+use crate::types::Common;
 
-pub struct UserPromptSubmit;
+#[derive(Debug, Deserialize)]
+pub struct Prompt {
+    #[serde(flatten)]
+    pub common: Common,
+    pub prompt: String,
+}
 
-impl Convert for UserPromptSubmit {
-    type Input = PromptSubmit;
-    type Output = BlockOutput;
-
-    fn event(cx: &Cx, input: &PromptSubmit) -> Result<Event, String> {
-        let mut event = input.common.event(cx)?;
-        event.prompt = Some(input.prompt.clone());
+impl Prompt {
+    pub fn event(&self) -> Result<Event, String> {
+        let mut event = self.common.event(Kind::Prompt)?;
+        event.prompt = Some(self.prompt.clone());
         Ok(event)
-    }
-
-    /// A deny keeps the prompt from the model; context goes with it.
-    fn output(cx: &Cx, _: &PromptSubmit, answer: &Answer) -> BlockOutput {
-        BlockOutput::new(cx.hook, answer)
     }
 }

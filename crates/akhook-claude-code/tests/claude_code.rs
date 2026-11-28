@@ -1,5 +1,3 @@
-use std::cell::RefCell;
-
 use akhook_agent::{Agent, HookError, Output};
 use akhook_claude_code::ClaudeCode;
 use akhook_core::{Rule, RuleSet};
@@ -25,20 +23,11 @@ fn tool_call(tool: &str, tool_input: Value) -> Value {
     json!({"tool_name": tool, "tool_input": tool_input, "tool_use_id": "toolu_1"})
 }
 
-/// One hook call with rules that give `answer`: the event they were
-/// asked about, and the output.
-fn call_with(claude: &ClaudeCode, hook: &str, fields: Value, answer: Answer) -> (Event, Output) {
-    let asked = RefCell::new(None);
-    let rules = |event: &Event| {
-        *asked.borrow_mut() = Some(event.clone());
-        answer.clone()
-    };
-    let output = claude.hook(hook, &input(hook, fields), &rules).unwrap();
-    (asked.into_inner().expect("the rules were asked"), output)
-}
-
+/// One hook call: the event in it, and the output for `answer`.
 fn call(hook: &str, fields: Value, answer: Answer) -> (Event, Output) {
-    call_with(&ClaudeCode::new(), hook, fields, answer)
+    let call = ClaudeCode.receive(hook, &input(hook, fields)).unwrap();
+    let event = call.event().clone();
+    (event, call.reply(&answer))
 }
 
 fn event(hook: &str, fields: Value) -> Event {
@@ -145,12 +134,13 @@ fn lifecycle_hooks_become_events() {
 
 #[test]
 fn bad_input_is_refused() {
-    let claude = ClaudeCode::new();
-    let never = |_: &Event| -> Answer { panic!("no event, no rules") };
-    let refused = |hook: &str, input: &str| claude.hook(hook, input, &never).unwrap_err();
+    let refused = |hook: &str, input: &str| match ClaudeCode.receive(hook, input) {
+        Ok(_) => panic!("{hook} {input} was received"),
+        Err(error) => error,
+    };
     assert!(matches!(
-        refused("BeforeLunch", "{}"),
-        HookError::UnknownHook { .. }
+        refused("BeforeLunch", &input("BeforeLunch", json!({}))),
+        HookError::Invalid { .. }
     ));
     assert!(matches!(
         refused("Stop", &input("SessionEnd", json!({}))),
@@ -215,8 +205,8 @@ fn answers_become_hook_output() {
     assert_eq!(
         late.diagnostics,
         [
-            "Claude Code takes no ask on SessionEnd",
-            "Claude Code takes no context on SessionEnd"
+            "Claude Code takes no context on SessionEnd",
+            "Claude Code takes no ask on SessionEnd"
         ]
     );
 }
@@ -241,9 +231,9 @@ fn rules_answer_claude_code() {
             json!({"file_path": "/repo/app/.env.local", "content": "K=V"}),
         ),
     );
-    let output = ClaudeCode::new()
-        .hook("PreToolUse", &input, &|event| rules.answer(event))
-        .unwrap();
+    let call = ClaudeCode.receive("PreToolUse", &input).unwrap();
+    let answer = rules.answer(call.event());
+    let output = call.reply(&answer);
     assert_eq!(
         stdout(&output)["hookSpecificOutput"]["permissionDecisionReason"],
         "akhook [no-env]: do not touch env files"
@@ -252,7 +242,7 @@ fn rules_answer_claude_code() {
 
 #[test]
 fn capabilities_follow_the_hooks() {
-    let caps = ClaudeCode::new().capabilities();
+    let caps = ClaudeCode.capabilities();
     assert_eq!(caps.events.len(), 13);
     assert_eq!(
         caps.context,
@@ -276,50 +266,4 @@ fn capabilities_follow_the_hooks() {
             Kind::SubagentStop
         ]
     );
-}
-
-#[test]
-fn a_host_brings_its_own_tools() {
-    use akhook_agent::{Cx, Derived, ToolStrategy};
-    use akhook_schema::Command;
-
-    /// A host's shell tool: `{"cmd": "..."}`.
-    struct RunShell;
-
-    impl ToolStrategy for RunShell {
-        fn kind(&self) -> ToolKind {
-            ToolKind::Shell
-        }
-
-        fn derive(&self, input: &Value, _: &Cx) -> Result<Derived, String> {
-            let text = input["cmd"].as_str().ok_or("no cmd")?.to_owned();
-            Ok(Derived {
-                command: Some(Command {
-                    text,
-                    argv: Vec::new(),
-                }),
-                ..Derived::default()
-            })
-        }
-    }
-
-    let claude =
-        ClaudeCode::with_tools(akhook_claude_code::tools().named("mcp__host__run", RunShell));
-    let (run, _) = call_with(
-        &claude,
-        "PreToolUse",
-        tool_call("mcp__host__run", json!({"cmd": "make"})),
-        Answer::default(),
-    );
-    let tool = run.tool.unwrap();
-    assert_eq!(tool.kind, ToolKind::Shell);
-    assert_eq!(tool.command.unwrap().text, "make");
-    // Claude Code's own tools are still there.
-    let (read, _) = call_with(
-        &claude,
-        "PreToolUse",
-        tool_call("Read", json!({"file_path": "/repo/a"})),
-        Answer::default(),
-    );
-    assert_eq!(read.tool.unwrap().kind, ToolKind::Read);
 }

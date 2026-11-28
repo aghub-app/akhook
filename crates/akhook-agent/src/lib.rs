@@ -1,16 +1,11 @@
 //! What an agent's adapter implements, so akhook can answer its hooks.
 //!
-//! An adapter handles one hook call at a time and keeps nothing between
-//! calls: it reads the agent's input, asks the rules about the [`Event`] in
-//! it and writes the [`Answer`] as the agent's output. It does no IO;
-//! running hooks, reading settings and talking to the broker are someone
-//! else's.
-
-mod tools;
+//! An adapter translates and does nothing else: it reads a hook call of its
+//! agent into an [`Event`], and an [`Answer`] into the call's output. It
+//! does not judge (the rules do) and does no IO (its host does). Calls are
+//! independent of each other.
 
 use akhook_schema::{Answer, Capabilities, Event};
-
-pub use tools::{Cx, Derived, Kinded, ToolStrategy, Tools};
 
 /// An agent akhook answers.
 pub trait Agent {
@@ -20,14 +15,18 @@ pub trait Agent {
     /// What it can do with an answer.
     fn capabilities(&self) -> Capabilities;
 
-    /// One call of one of its hooks, start to end: read the input, ask the
-    /// rules about the event in it, write the output. `name` is the hook's
-    /// name in the agent (`PreToolUse`); `input` is what it got on stdin.
-    fn hook(&self, name: &str, input: &str, rules: &Rules) -> Result<Output, HookError>;
+    /// A call of one of its hooks. `hook` is the hook's name in the agent
+    /// (`PreToolUse`); `stdin` is what the hook got.
+    fn receive(&self, hook: &str, stdin: &str) -> Result<Box<dyn Call>, HookError>;
 }
 
-/// How the rules answer an event; the caller's, usually a rule set.
-pub type Rules<'a> = dyn Fn(&Event) -> Answer + 'a;
+/// A hook call, received: the event in it, and how to reply to it.
+pub trait Call {
+    fn event(&self) -> &Event;
+
+    /// The call's output for the answer to its event.
+    fn reply(self: Box<Self>, answer: &Answer) -> Output;
+}
 
 /// A hook's output to its agent.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -58,4 +57,16 @@ pub fn reason(answer: &Answer) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+/// A path as events hold it: relative to `cwd` when inside it, else as is.
+pub fn relative(cwd: &str, path: &str) -> String {
+    let base = cwd.trim_end_matches('/');
+    match path
+        .strip_prefix(base)
+        .and_then(|rest| rest.strip_prefix('/'))
+    {
+        Some(inside) if !inside.is_empty() => inside.to_owned(),
+        _ => path.to_owned(),
+    }
 }

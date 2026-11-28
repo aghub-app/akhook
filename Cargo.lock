@@ -16,7 +16,6 @@ name = "akhook-agent"
 version = "0.1.0"
 dependencies = [
  "akhook-schema",
- "serde_json",
  "thiserror",
 ]
 
