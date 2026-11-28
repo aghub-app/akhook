@@ -1,3 +1,6 @@
+[workspace]
+members = ["crates/akhook-core"]
+
 [package]
 name = "akhook"
 version = "0.1.0"
