@@ -2,21 +2,25 @@
 
 use std::collections::HashSet;
 
+use akhook_cond::{Compiled, Cond};
+use garde::Validate;
 use serde::{Deserialize, Serialize};
-
-use akhook_cond::{Compiled, Cond, CondError};
 
 use crate::event::{Event, EventSchema, Kind};
 
 /// A rule: on an event, when its condition holds, then an outcome.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
+    #[garde(custom(not_blank))]
     pub id: String,
+    #[garde(skip)]
     pub on: Kind,
     /// Without one, the rule holds on every `on` event.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[garde(custom(compiles))]
     pub when: Option<Cond>,
+    #[garde(custom(fits(self.on)))]
     pub then: Outcome,
 }
 
@@ -55,6 +59,13 @@ impl Outcome {
         }
     }
 
+    fn reason(&self) -> Option<&str> {
+        match self {
+            Self::Deny(text) | Self::Ask(text) => Some(text),
+            Self::Allow | Self::Context(_) => None,
+        }
+    }
+
     fn name(&self) -> &'static str {
         match self {
             Self::Deny(_) => "deny",
@@ -79,20 +90,57 @@ impl Outcome {
     }
 }
 
-#[derive(Debug, thiserror::Error, PartialEq)]
-pub enum RuleError {
-    #[error("rule id must not be blank")]
-    BlankId,
-    #[error("two rules are called {0:?}")]
-    DuplicateId(String),
-    #[error("rule {id:?}: {outcome} means nothing on {kind:?}")]
-    OutcomeMisfits {
-        id: String,
-        outcome: &'static str,
-        kind: Kind,
-    },
-    #[error("rule {id:?}: {error}")]
-    Cond { id: String, error: CondError },
+fn not_blank(value: &str, _: &()) -> garde::Result {
+    if value.trim().is_empty() {
+        return Err(garde::Error::new("must not be blank"));
+    }
+    Ok(())
+}
+
+fn compiles(when: &Option<Cond>, _: &()) -> garde::Result {
+    match when {
+        Some(when) => when
+            .compile(&EventSchema)
+            .map(drop)
+            .map_err(|error| garde::Error::new(error.to_string())),
+        None => Ok(()),
+    }
+}
+
+fn fits(on: Kind) -> impl FnOnce(&Outcome, &()) -> garde::Result {
+    move |then, _| {
+        if !then.fits(on) {
+            let on = serde_json::to_value(on).expect("kinds serialize");
+            return Err(garde::Error::new(format!(
+                "{} means nothing on {on}",
+                then.name()
+            )));
+        }
+        match then {
+            Outcome::Deny(text) | Outcome::Ask(text) | Outcome::Context(text) => {
+                not_blank(text, &())
+            }
+            Outcome::Allow => Ok(()),
+        }
+    }
+}
+
+/// The rules of a set, checked together.
+#[derive(Validate)]
+struct Rules<'a> {
+    #[garde(dive, custom(unique_ids))]
+    rules: &'a [Rule],
+}
+
+fn unique_ids(rules: &[Rule], _: &()) -> garde::Result {
+    let mut ids = HashSet::new();
+    match rules.iter().find(|rule| !ids.insert(rule.id.as_str())) {
+        Some(rule) => Err(garde::Error::new(format!(
+            "two rules are called {:?}",
+            rule.id
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// A rule that held, and why.
@@ -122,36 +170,19 @@ pub struct RuleSet {
 }
 
 impl RuleSet {
-    pub fn new(rules: Vec<Rule>) -> Result<Self, RuleError> {
-        let mut ids = HashSet::new();
+    /// The rules, checked: every problem is in the report, by where it is.
+    pub fn new(rules: Vec<Rule>) -> Result<Self, garde::Report> {
+        Rules { rules: &rules }.validate()?;
         let rules = rules
             .into_iter()
             .map(|rule| {
-                if rule.id.trim().is_empty() {
-                    return Err(RuleError::BlankId);
-                }
-                if !ids.insert(rule.id.clone()) {
-                    return Err(RuleError::DuplicateId(rule.id));
-                }
-                if !rule.then.fits(rule.on) {
-                    return Err(RuleError::OutcomeMisfits {
-                        id: rule.id,
-                        outcome: rule.then.name(),
-                        kind: rule.on,
-                    });
-                }
-                let compiled = rule
+                let when = rule
                     .when
                     .as_ref()
-                    .map(|when| when.compile(&EventSchema))
-                    .transpose()
-                    .map_err(|error| RuleError::Cond {
-                        id: rule.id.clone(),
-                        error,
-                    })?;
-                Ok((rule, compiled))
+                    .map(|when| when.compile(&EventSchema).expect("validated rules compile"));
+                (rule, when)
             })
-            .collect::<Result<_, _>>()?;
+            .collect();
         Ok(Self { rules })
     }
 
@@ -171,14 +202,10 @@ impl RuleSet {
                 Outcome::Context(text) => answer.context.push(text.clone()),
                 outcome => {
                     let decision = outcome.decision().expect("only context decides nothing");
-                    let reason = match outcome {
-                        Outcome::Deny(reason) | Outcome::Ask(reason) => Some(reason.clone()),
-                        _ => None,
-                    };
                     hits.push(Hit {
                         rule: rule.id.clone(),
                         decision,
-                        reason,
+                        reason: outcome.reason().map(str::to_owned),
                     });
                 }
             }

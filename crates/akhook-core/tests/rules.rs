@@ -1,11 +1,11 @@
-use akhook_core::{Answer, CondError, Decision, Event, Rule, RuleError, RuleSet};
+use akhook_core::{Answer, Decision, Event, Rule, RuleSet};
 use serde_json::{Value, json};
 
 fn rules(rules: Value) -> RuleSet {
     try_rules(rules).unwrap()
 }
 
-fn try_rules(rules: Value) -> Result<RuleSet, RuleError> {
+fn try_rules(rules: Value) -> Result<RuleSet, garde::Report> {
     let rules: Vec<Rule> = serde_json::from_value(rules).unwrap();
     RuleSet::new(rules)
 }
@@ -189,79 +189,53 @@ fn tool_input_and_context() {
     );
 }
 
+/// Every problem of a rule set, as "where: what", one per line.
+fn problems(rules: Value) -> Vec<String> {
+    let report = try_rules(rules).unwrap_err();
+    report
+        .iter()
+        .map(|(path, error)| format!("{path}: {error}"))
+        .collect()
+}
+
 #[test]
-fn rules_are_checked_when_built() {
-    let one = |when: Value, then: Value| {
-        try_rules(json!([{"id": "r", "on": "tool.before", "when": when, "then": then}]))
-            .unwrap_err()
-    };
-    let deny = json!({"deny": "no"});
-    assert_eq!(
-        one(
-            json!({"match": {"field": "tool.kind", "test": {"eq": "raed"}}}),
-            deny.clone()
-        ),
-        RuleError::Cond {
-            id: "r".into(),
-            error: CondError::NoSuchChoice {
-                field: "tool.kind".into(),
-                choices: ["read", "edit", "shell", "search", "web", "mcp", "other"]
-                    .map(String::from)
-                    .to_vec(),
-                value: json!("raed"),
-            }
-        }
+fn every_problem_is_reported_by_where_it_is() {
+    let when = |field: &str, test: Value| json!({"match": {"field": field, "test": test}});
+    let mut found = problems(json!([
+        {"id": " ", "on": "stop", "then": {"ask": "?"}},
+        {"id": "r", "on": "tool.before", "when": when("file.name", json!({"eq": "x"})),
+         "then": {"deny": ""}},
+        {"id": "r", "on": "tool.before", "when": when("tool.kind", json!({"eq": "raed"})),
+         "then": "allow"},
+        {"id": "s", "on": "tool.before", "when": when("command.argv", json!({"regex": "git"})),
+         "then": "allow"},
+        {"id": "t", "on": "tool.before", "when": when("file.path", json!({"argv": ["git"]})),
+         "then": "allow"},
+        {"id": "u", "on": "prompt", "when": when("prompt", json!({"regex": "("})),
+         "then": {"context": "x"}}
+    ]));
+    found.sort();
+    let regex_error = found
+        .iter()
+        .find(|p| p.starts_with("rules[5]"))
+        .unwrap()
+        .clone();
+    assert!(
+        regex_error.starts_with("rules[5].when: invalid regex \"(\""),
+        "{regex_error}"
     );
-    assert!(matches!(
-        one(
-            json!({"match": {"field": "command.argv", "test": {"regex": "git"}}}),
-            deny.clone()
-        ),
-        RuleError::Cond {
-            error: CondError::WrongTest { .. },
-            ..
-        }
-    ));
-    assert!(matches!(
-        one(
-            json!({"match": {"field": "file.path", "test": {"argv": ["git"]}}}),
-            deny.clone()
-        ),
-        RuleError::Cond {
-            error: CondError::WrongTest { .. },
-            ..
-        }
-    ));
-    assert!(matches!(
-        one(
-            json!({"match": {"field": "prompt", "test": {"regex": "("}}}),
-            deny.clone()
-        ),
-        RuleError::Cond {
-            error: CondError::Regex(..),
-            ..
-        }
-    ));
-    assert!(matches!(
-        try_rules(json!([{"id": "r", "on": "stop", "then": {"ask": "?"}}])).unwrap_err(),
-        RuleError::OutcomeMisfits { .. }
-    ));
+    found.retain(|p| !p.starts_with("rules[5]"));
     assert_eq!(
-        try_rules(json!([
-            {"id": "r", "on": "stop", "then": {"context": "a"}},
-            {"id": "r", "on": "stop", "then": {"context": "b"}}
-        ]))
-        .unwrap_err(),
-        RuleError::DuplicateId("r".into())
-    );
-    assert_eq!(
-        one(
-            json!({"match": {"field": "file.name", "test": {"eq": "x"}}}),
-            deny
-        ),
-        RuleError::Cond {
-            id: "r".into(),
-            error: CondError::UnknownField("file.name".into())
-        }
+        found,
+        [
+            "rules: two rules are called \"r\"",
+            "rules[0].id: must not be blank",
+            "rules[0].then: ask means nothing on \"stop\"",
+            "rules[1].then: must not be blank",
+            "rules[1].when: unknown field \"file.name\"",
+            "rules[2].when: tool.kind is one of [\"read\", \"edit\", \"shell\", \"search\", \"web\", \"mcp\", \"other\"], never \"raed\"",
+            "rules[3].when: command.argv does not take regex",
+            "rules[4].when: file.path does not take argv",
+        ]
     );
 }
