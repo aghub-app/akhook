@@ -20,10 +20,10 @@ field the event does not have passes no test.
 ## Fields
 
 `Fields` name what a tree may read: where each field is in the value, and
-what it holds (`string`, a `choice` of strings, an `array` of something,
+what it holds (`string`, `bool`, a `choice` of strings, an `array` of something,
 or `any` value). The event's fields are `EventFields` (`akhook-core`):
 `agent`, `cwd`, `scope.*`, `tool.id|name|kind|input|output|error`,
-`file.path|action|added`, `command.text|argv`, `turn.prompt|message|continued`,
+`file.path|action|added`, `command.text|argv`, `turn.prompt|message`, `turn.continued` (a boolean),
 and paths into JSON such as `tool.input.to`.
 
 A field whose path goes through an array (`file.path` is

@@ -184,6 +184,6 @@ pub struct Turn {
     pub message: Option<String>,
     /// The agent goes on in this turn because a deny on `turn.after` kept
     /// it from ending before.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     pub continued: bool,
 }

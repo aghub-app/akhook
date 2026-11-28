@@ -70,6 +70,7 @@ pub struct Field {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Type {
     String,
+    Bool,
     /// A string from a fixed set.
     Choice(Vec<String>),
     Array(Box<Type>),
@@ -81,9 +82,11 @@ impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::String => f.write_str("a string"),
+            Self::Bool => f.write_str("a boolean"),
             Self::Choice(choices) => write!(f, "one of {choices:?}"),
             Self::Array(item) => match **item {
                 Self::String => f.write_str("an array of strings"),
+                Self::Bool => f.write_str("an array of booleans"),
                 Self::Choice(ref choices) => write!(f, "an array of strings from {choices:?}"),
                 Self::Array(_) => f.write_str("an array of arrays"),
                 Self::Any => f.write_str("an array"),

@@ -40,7 +40,7 @@ impl Fields for EventFields {
             "command.text" => field("tool.command.text", Type::String),
             "command.argv" => field("tool.command.argv[]", Type::Array(Box::new(Type::String))),
             "turn.prompt" | "turn.message" => field(name, Type::String),
-            "turn.continued" => field("turn.continued", Type::Any),
+            "turn.continued" => field("turn.continued", Type::Bool),
             _ => {
                 if let Some(rest) = name.strip_prefix("tool.input.") {
                     json("tool.input", rest)

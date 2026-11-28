@@ -148,7 +148,7 @@ fn texts(ty: &Type) -> Result<(), TestError> {
 /// A value a field of the type can hold.
 fn conforms(ty: &Type, value: &Value) -> Result<(), TestError> {
     let fits = match (ty, value) {
-        (Type::Any, _) | (Type::String, Value::String(_)) => true,
+        (Type::Any, _) | (Type::String, Value::String(_)) | (Type::Bool, Value::Bool(_)) => true,
         (Type::Choice(choices), Value::String(s)) if choices.contains(s) => true,
         (Type::Array(item), Value::Array(values)) => {
             return values.iter().try_for_each(|value| conforms(item, value));

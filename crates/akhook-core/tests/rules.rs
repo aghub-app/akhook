@@ -288,3 +288,30 @@ fn rules_read_what_a_call_did_and_where() {
         None
     );
 }
+
+#[test]
+fn a_turn_is_kept_going_once() {
+    let set = rules(json!([{
+        "id": "tests-first", "on": "turn.after",
+        "when": {"match": {"field": "turn.continued", "test": {"eq": false}}},
+        "then": {"deny": "run the tests before you stop"}
+    }]));
+    let stop = |continued: bool| -> Event {
+        serde_json::from_value(json!({
+            "on": "turn.after", "agent": "codex", "cwd": "/repo",
+            "turn": {"message": "done", "continued": continued}
+        }))
+        .unwrap()
+    };
+    assert_eq!(set.answer(&stop(false)).decision, Some(Decision::Deny));
+    assert_eq!(set.answer(&stop(true)).decision, None);
+
+    assert_eq!(
+        problems(json!([{
+            "id": "r", "on": "turn.after",
+            "when": {"match": {"field": "turn.continued", "test": {"eq": "yes"}}},
+            "then": {"deny": "no"}
+        }])),
+        ["rules[0].when: eq on turn.continued: \"yes\" is not a boolean"]
+    );
+}
