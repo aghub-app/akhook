@@ -1,14 +1,26 @@
 //! Stop and SubagentStop.
 
+use akhook_schema::{Answer, Event};
+
 use crate::{
-    Call,
+    Convert, Cx,
     types::{BlockOutput, Stop},
 };
 
-/// A deny keeps the agent going, with the reason as what to do next.
-pub fn stop(call: &Call, input: Stop) -> Result<BlockOutput, String> {
-    let mut event = input.common.event(call)?;
-    event.last_message = input.last_assistant_message;
-    let answer = call.ask(&event);
-    Ok(BlockOutput::new(call.hook, &answer))
+pub struct StopHook;
+
+impl Convert for StopHook {
+    type Input = Stop;
+    type Output = BlockOutput;
+
+    fn event(cx: &Cx, input: &Stop) -> Result<Event, String> {
+        let mut event = input.common.event(cx)?;
+        event.last_message = input.last_assistant_message.clone();
+        Ok(event)
+    }
+
+    /// A deny keeps the agent going, with the reason as what to do next.
+    fn output(cx: &Cx, _: &Stop, answer: &Answer) -> BlockOutput {
+        BlockOutput::new(cx.hook, answer)
+    }
 }

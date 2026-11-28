@@ -1,14 +1,26 @@
 //! UserPromptSubmit.
 
+use akhook_schema::{Answer, Event};
+
 use crate::{
-    Call,
+    Convert, Cx,
     types::{BlockOutput, PromptSubmit},
 };
 
-/// A deny keeps the prompt from the model; context goes with it.
-pub fn user_prompt_submit(call: &Call, input: PromptSubmit) -> Result<BlockOutput, String> {
-    let mut event = input.common.event(call)?;
-    event.prompt = Some(input.prompt);
-    let answer = call.ask(&event);
-    Ok(BlockOutput::new(call.hook, &answer))
+pub struct UserPromptSubmit;
+
+impl Convert for UserPromptSubmit {
+    type Input = PromptSubmit;
+    type Output = BlockOutput;
+
+    fn event(cx: &Cx, input: &PromptSubmit) -> Result<Event, String> {
+        let mut event = input.common.event(cx)?;
+        event.prompt = Some(input.prompt.clone());
+        Ok(event)
+    }
+
+    /// A deny keeps the prompt from the model; context goes with it.
+    fn output(cx: &Cx, _: &PromptSubmit, answer: &Answer) -> BlockOutput {
+        BlockOutput::new(cx.hook, answer)
+    }
 }

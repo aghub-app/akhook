@@ -1,18 +1,16 @@
 //! akhook's adapter for Claude Code.
 //!
-//! Each kind of hook has a module that maps one call of it, from its typed
-//! input to its typed output, asking the rules on the way: [`tool`],
-//! [`prompt`], [`stop`] and [`session`]. Claude Code's own types are in
-//! [`types`]. This file says which module handles which hook and what each
-//! hook can carry, reads the input and writes the output.
+//! Each kind of hook has a module of type conversions, its input into an
+//! event and an answer into its output: [`tool`], [`prompt`], [`stop`] and
+//! [`session`]. Claude Code's own types are in [`types`]. This file says
+//! which conversions each hook uses and what it can carry, and runs a call:
+//! read, convert, ask the rules, convert back, write.
 
 mod prompt;
 mod session;
 mod stop;
 mod tool;
 mod types;
-
-use std::cell::RefCell;
 
 use akhook_agent::{Agent, HookError, Output, Rules, Tools};
 use akhook_schema::{Answer, Capabilities, Decision, Event, Kind};
@@ -28,34 +26,36 @@ pub(crate) struct Hook {
     decisions: &'static [Decision],
     /// Its output gives the model context.
     context: bool,
-    handle: fn(&Call, &str) -> Result<Output, String>,
+    run: Run,
 }
 
-/// One call of a hook.
-pub(crate) struct Call<'a> {
+type Run = fn(&Cx, &str, &Rules) -> Result<Output, String>;
+
+/// What a conversion may need besides the input.
+pub(crate) struct Cx<'a> {
     hook: &'static Hook,
     tools: &'a Tools,
-    rules: &'a Rules<'a>,
-    /// What the rules answered, to tell what the output could not carry.
-    answers: RefCell<Vec<Answer>>,
 }
 
-impl Call<'_> {
-    fn ask(&self, event: &Event) -> Answer {
-        let answer = (self.rules)(event);
-        self.answers.borrow_mut().push(answer.clone());
-        answer
-    }
+/// A hook's conversions: its input into an event, an answer into its
+/// output. The rules are asked in between, here and nowhere else.
+pub(crate) trait Convert {
+    type Input: DeserializeOwned;
+    type Output: Serialize;
+
+    fn event(cx: &Cx, input: &Self::Input) -> Result<Event, String>;
+
+    fn output(cx: &Cx, input: &Self::Input, answer: &Answer) -> Self::Output;
 }
 
-/// Reads the hook's input, has the module map it, writes the output.
-fn run<I: DeserializeOwned, O: Serialize>(
-    call: &Call,
-    input: &str,
-    handle: fn(&Call, I) -> Result<O, String>,
-) -> Result<Output, String> {
-    let input = serde_json::from_str(input).map_err(|e| e.to_string())?;
-    let output = serde_json::to_value(handle(call, input)?).expect("hook output serializes");
+/// One call of a hook: read the input, convert it, ask the rules, convert
+/// the answer, write the output.
+fn run<H: Convert>(cx: &Cx, input: &str, rules: &Rules) -> Result<Output, String> {
+    let input: H::Input = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let event = H::event(cx, &input)?;
+    let answer = rules(&event);
+    let output =
+        serde_json::to_value(H::output(cx, &input, &answer)).expect("hook output serializes");
     let empty = output.as_object().is_some_and(|map| map.is_empty());
     Ok(Output {
         stdout: if empty {
@@ -64,12 +64,7 @@ fn run<I: DeserializeOwned, O: Serialize>(
             output.to_string()
         },
         exit_code: 0,
-        diagnostics: call
-            .answers
-            .borrow()
-            .iter()
-            .flat_map(|a| call.hook.cannot(a))
-            .collect(),
+        diagnostics: cx.hook.cannot(&answer),
     })
 }
 
@@ -103,33 +98,33 @@ const fn hook(
     kind: Kind,
     decisions: &'static [Decision],
     context: bool,
-    handle: fn(&Call, &str) -> Result<Output, String>,
+    run: Run,
 ) -> Hook {
     Hook {
         name,
         kind,
         decisions,
         context,
-        handle,
+        run,
     }
 }
 
 #[rustfmt::skip]
 static HOOKS: [Hook; 13] = [
     //    name                  event                decisions context
-    hook("PreToolUse",         Kind::ToolBefore,    ALL,  true,  |c, i| run(c, i, tool::pre_tool_use)),
-    hook("PostToolUse",        Kind::ToolAfter,     DENY, true,  |c, i| run(c, i, tool::post_tool_use)),
-    hook("PostToolUseFailure", Kind::ToolFailed,    NONE, true,  |c, i| run(c, i, tool::post_tool_use_failure)),
-    hook("PermissionRequest",  Kind::Permission,    ALL,  false, |c, i| run(c, i, tool::permission_request)),
-    hook("UserPromptSubmit",   Kind::Prompt,        DENY, true,  |c, i| run(c, i, prompt::user_prompt_submit)),
-    hook("Stop",               Kind::Stop,          DENY, false, |c, i| run(c, i, stop::stop)),
-    hook("SubagentStop",       Kind::SubagentStop,  DENY, false, |c, i| run(c, i, stop::stop)),
-    hook("SubagentStart",      Kind::SubagentStart, NONE, true,  |c, i| run(c, i, session::session)),
-    hook("SessionStart",       Kind::SessionStart,  NONE, true,  |c, i| run(c, i, session::session)),
-    hook("SessionEnd",         Kind::SessionEnd,    NONE, false, |c, i| run(c, i, session::session)),
-    hook("PreCompact",         Kind::CompactBefore, NONE, false, |c, i| run(c, i, session::session)),
-    hook("PostCompact",        Kind::CompactAfter,  NONE, false, |c, i| run(c, i, session::session)),
-    hook("Notification",       Kind::Notification,  NONE, false, |c, i| run(c, i, session::session)),
+    hook("PreToolUse",         Kind::ToolBefore,    ALL,  true,  run::<tool::PreToolUse>),
+    hook("PostToolUse",        Kind::ToolAfter,     DENY, true,  run::<tool::PostToolUse>),
+    hook("PostToolUseFailure", Kind::ToolFailed,    NONE, true,  run::<tool::PostToolUseFailure>),
+    hook("PermissionRequest",  Kind::Permission,    ALL,  false, run::<tool::PermissionRequest>),
+    hook("UserPromptSubmit",   Kind::Prompt,        DENY, true,  run::<prompt::UserPromptSubmit>),
+    hook("Stop",               Kind::Stop,          DENY, false, run::<stop::StopHook>),
+    hook("SubagentStop",       Kind::SubagentStop,  DENY, false, run::<stop::StopHook>),
+    hook("SubagentStart",      Kind::SubagentStart, NONE, true,  run::<session::Session>),
+    hook("SessionStart",       Kind::SessionStart,  NONE, true,  run::<session::Session>),
+    hook("SessionEnd",         Kind::SessionEnd,    NONE, false, run::<session::Session>),
+    hook("PreCompact",         Kind::CompactBefore, NONE, false, run::<session::Session>),
+    hook("PostCompact",        Kind::CompactAfter,  NONE, false, run::<session::Session>),
+    hook("Notification",       Kind::Notification,  NONE, false, run::<session::Session>),
 ];
 
 pub struct ClaudeCode {
@@ -182,13 +177,11 @@ impl Agent for ClaudeCode {
                     agent: NAME,
                     hook: name.to_owned(),
                 })?;
-        let call = Call {
+        let cx = Cx {
             hook,
             tools: &self.tools,
-            rules,
-            answers: RefCell::default(),
         };
-        (hook.handle)(&call, input).map_err(|reason| HookError::Invalid {
+        (hook.run)(&cx, input, rules).map_err(|reason| HookError::Invalid {
             hook: name.to_owned(),
             reason,
         })
@@ -197,8 +190,8 @@ impl Agent for ClaudeCode {
 
 impl types::Common {
     /// The event, with what every hook's input says.
-    fn event(&self, call: &Call) -> Result<Event, String> {
-        let hook = call.hook.name;
+    fn event(&self, cx: &Cx) -> Result<Event, String> {
+        let hook = cx.hook.name;
         if let Some(given) = &self.hook_event_name
             && given != hook
         {
@@ -208,7 +201,7 @@ impl types::Common {
             return Err(format!("cwd {:?} is not absolute", self.cwd));
         }
         Ok(Event {
-            kind: call.hook.kind,
+            kind: cx.hook.kind,
             agent: NAME.to_owned(),
             cwd: self.cwd.clone(),
             session: self.session_id.clone(),
