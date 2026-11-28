@@ -1,6 +1,6 @@
 //! A solver for condition trees over JSON values.
 //!
-//! It knows nothing of events. A [`Schema`] names the fields a tree may
+//! It knows nothing of events. A [`Fields`] names the fields a tree may
 //! read, where each one is in the value and what it holds. A path that goes
 //! through an array with `[]` is matched once per element: the fields a
 //! tree reads through the same array come from the same element, and fields
@@ -75,7 +75,7 @@ impl Word {
 }
 
 /// The fields a tree may read.
-pub trait Schema {
+pub trait Fields {
     fn field(&self, name: &str) -> Option<Field>;
 }
 
@@ -185,30 +185,30 @@ enum Check {
 }
 
 impl Cond {
-    pub fn compile(&self, schema: &dyn Schema) -> Result<Compiled, CondError> {
+    pub fn compile(&self, fields: &dyn Fields) -> Result<Compiled, CondError> {
         let mut arrays = Vec::new();
-        let node = compile(self, schema, &mut arrays)?;
+        let node = compile(self, fields, &mut arrays)?;
         Ok(Compiled { node, arrays })
     }
 }
 
 fn compile(
     cond: &Cond,
-    schema: &dyn Schema,
+    fields: &dyn Fields,
     arrays: &mut Vec<Vec<String>>,
 ) -> Result<Node, CondError> {
     let all = |conds: &[Cond], arrays: &mut Vec<Vec<String>>| {
         conds
             .iter()
-            .map(|c| compile(c, schema, arrays))
+            .map(|c| compile(c, fields, arrays))
             .collect::<Result<Vec<_>, _>>()
     };
     Ok(match cond {
         Cond::All(conds) => Node::All(all(conds, arrays)?),
         Cond::Any(conds) => Node::Any(all(conds, arrays)?),
-        Cond::Not(cond) => Node::Not(Box::new(compile(cond, schema, arrays)?)),
+        Cond::Not(cond) => Node::Not(Box::new(compile(cond, fields, arrays)?)),
         Cond::Match { field, test } => {
-            let spec = schema
+            let spec = fields
                 .field(field)
                 .ok_or_else(|| CondError::UnknownField(field.clone()))?;
             let loc = locate(field, &spec.path, arrays)?;

@@ -12,6 +12,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "akhook-agent"
+version = "0.1.0"
+dependencies = [
+ "akhook-schema",
+ "thiserror",
+]
+
+[[package]]
 name = "akhook-cond"
 version = "0.1.0"
 dependencies = [
@@ -27,7 +35,16 @@ name = "akhook-core"
 version = "0.1.0"
 dependencies = [
  "akhook-cond",
+ "akhook-schema",
  "garde",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "akhook-schema"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
 ]

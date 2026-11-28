@@ -1,11 +1,11 @@
-//! The solver alone, on its own schema: it knows no events.
+//! The solver alone, on fields of its own: it knows no events.
 
-use akhook_cond::{Cond, Field, Path, Schema, Type};
+use akhook_cond::{Cond, Field, Fields, Path, Type};
 use serde_json::{Value, json};
 
 struct Orders;
 
-impl Schema for Orders {
+impl Fields for Orders {
     fn field(&self, name: &str) -> Option<Field> {
         let (path, ty) = match name {
             "customer" => ("customer", Type::Text),

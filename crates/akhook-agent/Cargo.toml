@@ -1,0 +1,9 @@
+[package]
+name = "akhook-agent"
+version = "0.1.0"
+edition = "2024"
+description = "The traits an agent's akhook adapter implements"
+
+[dependencies]
+akhook-schema = { path = "../akhook-schema" }
+thiserror = "2"

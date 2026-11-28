@@ -1,4 +1,5 @@
-use akhook_core::{Answer, Decision, Event, Rule, RuleSet};
+use akhook_core::{Rule, RuleSet};
+use akhook_schema::{Answer, Decision, Event};
 use serde_json::{Value, json};
 
 fn rules(rules: Value) -> RuleSet {

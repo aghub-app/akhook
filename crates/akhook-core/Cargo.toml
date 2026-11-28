@@ -2,10 +2,11 @@
 name = "akhook-core"
 version = "0.1.0"
 edition = "2024"
-description = "akhook's core: events, rules and their evaluation, without IO"
+description = "akhook's core: rules and how they answer events, without IO"
 
 [dependencies]
 akhook-cond = { path = "../akhook-cond" }
+akhook-schema = { path = "../akhook-schema" }
+garde = { version = "0.23", default-features = false, features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-garde = { version = "0.23", default-features = false, features = ["derive"] }

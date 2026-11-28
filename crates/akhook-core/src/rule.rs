@@ -3,10 +3,11 @@
 use std::collections::HashSet;
 
 use akhook_cond::{Compiled, Cond};
+use akhook_schema::{Answer, Decision, Event, Hit, Kind};
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
-use crate::event::{Event, EventSchema, Kind};
+use crate::fields::EventFields;
 
 /// A rule: on an event, when its condition holds, then an outcome.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Validate)]
@@ -38,15 +39,6 @@ pub enum Outcome {
     Allow,
     /// Tell the model this.
     Context(String),
-}
-
-/// Decisions from the most permissive: the strictest one wins.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Decision {
-    Allow,
-    Ask,
-    Deny,
 }
 
 impl Outcome {
@@ -100,7 +92,7 @@ fn not_blank(value: &str, _: &()) -> garde::Result {
 fn compiles(when: &Option<Cond>, _: &()) -> garde::Result {
     match when {
         Some(when) => when
-            .compile(&EventSchema)
+            .compile(&EventFields)
             .map(drop)
             .map_err(|error| garde::Error::new(error.to_string())),
         None => Ok(()),
@@ -143,26 +135,6 @@ fn unique_ids(rules: &[Rule], _: &()) -> garde::Result {
     }
 }
 
-/// A rule that held, and why.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Hit {
-    pub rule: String,
-    pub decision: Decision,
-    pub reason: Option<String>,
-}
-
-/// A rule set's answer to an event.
-#[derive(Debug, Clone, PartialEq, Default, Serialize)]
-pub struct Answer {
-    /// The strictest decision of the rules that held; none when no rule
-    /// decided.
-    pub decision: Option<Decision>,
-    /// The rules behind the decision, in rule order.
-    pub hits: Vec<Hit>,
-    /// Context for the model, in rule order.
-    pub context: Vec<String>,
-}
-
 /// Rules, compiled, in order.
 #[derive(Debug, Clone)]
 pub struct RuleSet {
@@ -179,7 +151,7 @@ impl RuleSet {
                 let when = rule
                     .when
                     .as_ref()
-                    .map(|when| when.compile(&EventSchema).expect("validated rules compile"));
+                    .map(|when| when.compile(&EventFields).expect("validated rules compile"));
                 (rule, when)
             })
             .collect();
