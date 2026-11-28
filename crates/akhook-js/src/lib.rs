@@ -8,7 +8,11 @@ mod pool;
 
 pub use pool::Pool;
 
-use std::path::Path;
+use std::{
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
 
 use akhook_cond::Call;
 use akhook_core::{Outcome, Rule};
@@ -84,11 +88,8 @@ impl Js {
                (ok) => {{ globalThis.__akhook_out = JSON.stringify({{ ok: ok ?? null }}) }},
                (e) => {{ globalThis.__akhook_out = JSON.stringify({{ err: String((e && e.stack) || e) }}) }})"
         ))?;
-        self.driver.run_until_idle_blocking()?;
-        let Value::String(out) = self.driver.eval("globalThis.__akhook_out")? else {
-            return Err(format!("{expression} did not settle"));
-        };
-        match serde_json::from_str(&out.to_utf8_lossy()).map_err(|e| e.to_string())? {
+        let out = self.settle()?;
+        match serde_json::from_str(&out).map_err(|e| e.to_string())? {
             Settled::Ok(value) => serde_json::from_value(value).map_err(|e| e.to_string()),
             Settled::Err(error) => Err(error),
         }
@@ -120,6 +121,39 @@ fn install(driver: &mut Driver, host: std::sync::Arc<HostFn>) -> Result<(), Stri
         .map_err(|e| format!("install __akhook_host: {e}"))?;
     Ok(())
 }
+
+impl Js {
+    /// Turns the realm until the call's promise settles, and no longer:
+    /// timers and work the call left behind keep for later turns.
+    fn settle(&mut self) -> Result<String, String> {
+        loop {
+            if let Value::String(out) = self.driver.eval("globalThis.__akhook_out")? {
+                return Ok(out.to_utf8_lossy());
+            }
+            let slice = self.driver.slice()?;
+            if self.driver.pending_jobs()?
+                || slice.jobs + slice.settled as u64 + slice.timers as u64 > 0
+            {
+                continue;
+            }
+            let host = &self.driver.host;
+            let until_timer = host
+                .timers
+                .next_deadline()
+                .map(|when| when.saturating_duration_since(Instant::now()));
+            match until_timer {
+                // Host work (a child process, a file) reports back first.
+                Some(wait) if host.pending.outstanding() > 0 => thread::sleep(wait.min(TICK)),
+                None if host.pending.outstanding() > 0 => host.pending.wait_blocking(),
+                Some(wait) => thread::sleep(wait),
+                None => return Err("the call can never settle: nothing is left to run".into()),
+            }
+        }
+    }
+}
+
+/// How long to wait at most while both a timer and host work are pending.
+const TICK: Duration = Duration::from_millis(1);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
