@@ -1,0 +1,59 @@
+# akhook
+
+akhook is an embeddable hook runtime for coding agents. An agent's hooks
+are translated into one kind of event; rules, written once, answer the
+event; the answer is translated back into what that agent understands.
+
+```
+agent hook call ──▶ adapter ──Event──▶ rules ──Answer──▶ adapter ──▶ hook output
+                   (receive)                            (reply)
+```
+
+## Concepts
+
+| Concept | In one line | Doc |
+|---|---|---|
+| **Event** | A moment in an agent's life, the same for every agent | [event.md](event.md) |
+| **Rule** | On a moment, when a condition holds, then an outcome | [rule.md](rule.md) |
+| **Condition** | A rule's `when`, as data, solved against an event | [cond.md](cond.md) |
+| **Answer** | What the rules want done, and what an agent can do | [answer.md](answer.md) |
+| **Agent** | An adapter between one agent's hooks and events | [agent.md](agent.md) |
+
+Each is cut so that its parts are orthogonal: an event is a moment, a
+scope and a payload; an answer is a decision, context and a replacement;
+a condition is fields times tests. Combinations need no names of their
+own.
+
+## Boundaries
+
+- An **adapter** translates. It never sees the rules and does no IO.
+- The **rules** judge. They know no agent formats and do no IO.
+- The **host** wires them, and does the IO: it receives a hook call from
+  an adapter, asks the rules about the event in it, and has the call
+  reply.
+
+```rust
+let call = agent.receive(hook, stdin)?;
+let answer = rules.answer(call.event());
+let output = call.reply(&answer);
+```
+
+## Crates
+
+```
+akhook-cond         condition solver over JSON          serde
+akhook-std          standard tests: eq, glob, regex...  → cond, regex, globset
+akhook-schema       Event, Answer, Capabilities         serde
+akhook-core         Rule, RuleSet, event fields         → cond, schema, garde
+akhook-agent        Agent and Call traits               → schema
+akhook-claude-code  Claude Code's adapter               → agent, schema
+```
+
+The core and the adapters do not depend on each other; both depend on
+the schema. Everything builds for `wasm32-unknown-unknown`.
+
+## Not built yet
+
+Rules in JavaScript (with `then` as a function), state across events, the
+host that runs hooks (broker, CLI), splitting shell scripts into `argv`,
+and adapters other than Claude Code's.
