@@ -1,4 +1,4 @@
-//! Claude Code's tools.
+//! Claude Code's tools, one strategy each.
 
 use akhook_agent::{Cx, Derived, Kinded, ToolStrategy, Tools};
 use akhook_schema::{Command, File, FileAction, ToolKind};

@@ -1,75 +1,72 @@
-//! akhook's adapter for Claude Code. Each hook is what it reads from its
-//! input and how its output replies; each tool is a strategy of its own.
+//! akhook's adapter for Claude Code.
+//!
+//! Each kind of hook has a module that handles one call of it, start to
+//! end: [`tool`], [`prompt`], [`stop`] and [`session`]. Claude Code's own
+//! input and output are in [`types`]. This file says which module handles
+//! which hook, and what each hook can carry.
 
-mod read;
-mod reply;
-mod tools;
+mod output;
+mod prompt;
+mod session;
+mod stop;
+mod tool;
+mod types;
 
-pub use tools::tools;
+use akhook_agent::{Agent, HookError, Output, Rules, Tools};
+use akhook_schema::{Capabilities, Event, Kind};
 
-use akhook_agent::{Agent, DecodeError, Output, Tools};
-use akhook_schema::{Answer, Capabilities, Event, Kind};
-use serde_json::Value;
-
-use read::{LastMessage, Nothing, Prompt, Read, ToolCall, text};
-use reply::{Block, Context, Out, Permission, PermissionRequest, Quiet, Reply};
+pub use tool::tools;
 
 /// A Claude Code hook.
-struct Hook {
+pub(crate) struct Hook {
     name: &'static str,
     kind: Kind,
-    read: &'static dyn Read,
-    reply: &'static dyn Reply,
+    /// Its output gives the model context.
+    context: bool,
+    /// A deny holds Claude Code back.
+    deny: bool,
+    handle: fn(&Call, &str) -> Result<Output, String>,
+}
+
+/// One call of a hook.
+pub(crate) struct Call<'a> {
+    hook: &'static Hook,
+    tools: &'a Tools,
+    rules: &'a Rules<'a>,
 }
 
 const fn hook(
     name: &'static str,
     kind: Kind,
-    read: &'static dyn Read,
-    reply: &'static dyn Reply,
+    context: bool,
+    deny: bool,
+    handle: fn(&Call, &str) -> Result<Output, String>,
 ) -> Hook {
     Hook {
         name,
         kind,
-        read,
-        reply,
+        context,
+        deny,
+        handle,
     }
 }
 
+#[rustfmt::skip]
 static HOOKS: [Hook; 13] = [
-    hook("PreToolUse", Kind::ToolBefore, &ToolCall, &Permission),
-    hook(
-        "PostToolUse",
-        Kind::ToolAfter,
-        &ToolCall,
-        &Block { context: true },
-    ),
-    hook("PostToolUseFailure", Kind::ToolFailed, &ToolCall, &Context),
-    hook(
-        "PermissionRequest",
-        Kind::Permission,
-        &ToolCall,
-        &PermissionRequest,
-    ),
-    hook(
-        "UserPromptSubmit",
-        Kind::Prompt,
-        &Prompt,
-        &Block { context: true },
-    ),
-    hook("Stop", Kind::Stop, &LastMessage, &Block { context: false }),
-    hook("SubagentStart", Kind::SubagentStart, &Nothing, &Context),
-    hook(
-        "SubagentStop",
-        Kind::SubagentStop,
-        &LastMessage,
-        &Block { context: false },
-    ),
-    hook("SessionStart", Kind::SessionStart, &Nothing, &Context),
-    hook("SessionEnd", Kind::SessionEnd, &Nothing, &Quiet),
-    hook("PreCompact", Kind::CompactBefore, &Nothing, &Quiet),
-    hook("PostCompact", Kind::CompactAfter, &Nothing, &Quiet),
-    hook("Notification", Kind::Notification, &Nothing, &Quiet),
+    //    name                  event                 context deny
+    hook("PreToolUse",         Kind::ToolBefore,     true,  true,  tool::pre_tool_use),
+    hook("PostToolUse",        Kind::ToolAfter,      true,  true,  tool::post_tool_use),
+    hook("PostToolUseFailure", Kind::ToolFailed,     true,  false, tool::post_tool_use_failure),
+    hook("PermissionRequest",  Kind::Permission,     false, true,  tool::permission_request),
+    hook("UserPromptSubmit",   Kind::Prompt,         true,  true,  prompt::user_prompt_submit),
+    hook("Stop",               Kind::Stop,           false, true,  stop::stop),
+    hook("SubagentStop",       Kind::SubagentStop,   false, true,  stop::stop),
+    hook("SubagentStart",      Kind::SubagentStart,  true,  false, session::session),
+    hook("SessionStart",       Kind::SessionStart,   true,  false, session::session),
+    hook("SessionEnd",         Kind::SessionEnd,     false, false, session::session),
+    hook("PreCompact",         Kind::CompactBefore,  false, false, session::session),
+    hook("PostCompact",        Kind::CompactAfter,   false, false, session::session),
+    hook("Notification",       Kind::Notification,   false, false, session::session),
 ];
 
 pub struct ClaudeCode {
@@ -78,9 +75,7 @@ pub struct ClaudeCode {
 
 impl Default for ClaudeCode {
     fn default() -> Self {
-        Self {
-            tools: tools::tools(),
-        }
+        Self { tools: tools() }
     }
 }
 
@@ -93,109 +88,70 @@ impl ClaudeCode {
     pub fn with_tools(tools: Tools) -> Self {
         Self { tools }
     }
-
-    fn hook(kind: Kind) -> &'static Hook {
-        HOOKS
-            .iter()
-            .find(|hook| hook.kind == kind)
-            .expect("every kind has a hook")
-    }
 }
+
+const NAME: &str = "claude-code";
 
 impl Agent for ClaudeCode {
     fn name(&self) -> &'static str {
-        "claude-code"
+        NAME
     }
 
     fn capabilities(&self) -> Capabilities {
-        let kinds = |pick: fn(&dyn Reply) -> bool| {
-            HOOKS
-                .iter()
-                .filter(|h| pick(h.reply))
-                .map(|h| h.kind)
-                .collect()
-        };
+        let kinds =
+            |pick: fn(&Hook) -> bool| HOOKS.iter().filter(|h| pick(h)).map(|h| h.kind).collect();
         Capabilities {
             events: HOOKS.iter().map(|hook| hook.kind).collect(),
             ask: true,
             rewrite_input: true,
             replace_output: false,
-            context: kinds(|reply| reply.context()),
-            deny: kinds(|reply| reply.deny()),
+            context: kinds(|hook| hook.context),
+            deny: kinds(|hook| hook.deny),
         }
     }
 
-    fn decode(&self, name: &str, input: &str) -> Result<Event, DecodeError> {
-        let hook = HOOKS.iter().find(|hook| hook.name == name).ok_or_else(|| {
-            DecodeError::UnknownHook {
-                agent: self.name(),
-                hook: name.to_owned(),
-            }
-        })?;
-        let invalid = |reason: String| DecodeError::Invalid {
+    fn hook(&self, name: &str, input: &str, rules: &Rules) -> Result<Output, HookError> {
+        let hook =
+            HOOKS
+                .iter()
+                .find(|hook| hook.name == name)
+                .ok_or_else(|| HookError::UnknownHook {
+                    agent: NAME,
+                    hook: name.to_owned(),
+                })?;
+        let call = Call {
+            hook,
+            tools: &self.tools,
+            rules,
+        };
+        (hook.handle)(&call, input).map_err(|reason| HookError::Invalid {
             hook: name.to_owned(),
             reason,
-        };
-        let value: Value = serde_json::from_str(input).map_err(|e| invalid(e.to_string()))?;
-        let input = value
-            .as_object()
-            .ok_or_else(|| invalid("not a JSON object".into()))?;
-        if let Some(given) = text(input, "hook_event_name")
-            && given != name
+        })
+    }
+}
+
+impl types::Common {
+    /// The event, with what every hook's input says.
+    fn event(&self, call: &Call) -> Result<Event, String> {
+        let hook = call.hook.name;
+        if let Some(given) = &self.hook_event_name
+            && given != hook
         {
-            return Err(invalid(format!("hook_event_name is {given}")));
+            return Err(format!("hook_event_name is {given}"));
         }
-        let cwd = text(input, "cwd").ok_or_else(|| invalid("no cwd".into()))?;
-        if !cwd.starts_with('/') {
-            return Err(invalid(format!("cwd {cwd:?} is not absolute")));
+        if !self.cwd.starts_with('/') {
+            return Err(format!("cwd {:?} is not absolute", self.cwd));
         }
-        let mut event = Event {
-            kind: hook.kind,
-            agent: self.name().to_owned(),
-            cwd: cwd.to_owned(),
-            session: text(input, "session_id").map(str::to_owned),
+        Ok(Event {
+            kind: call.hook.kind,
+            agent: NAME.to_owned(),
+            cwd: self.cwd.clone(),
+            session: self.session_id.clone(),
             turn: None,
             tool: None,
             prompt: None,
             last_message: None,
-        };
-        hook.read
-            .read(input, &self.tools, &mut event)
-            .map_err(invalid)?;
-        Ok(event)
-    }
-
-    fn encode(&self, event: &Event, answer: &Answer) -> Output {
-        let hook = Self::hook(event.kind);
-        let mut out = Out::default();
-        if let Some(decision) = answer.decision {
-            hook.reply.decide(hook.name, decision, answer, &mut out);
-        }
-        if !answer.context.is_empty() {
-            if hook.reply.context() {
-                out.specific.insert(
-                    "additionalContext".into(),
-                    answer.context.join("\n\n").into(),
-                );
-            } else {
-                out.diagnostics
-                    .push(format!("Claude Code takes no context on {}", hook.name));
-            }
-        }
-        if !out.specific.is_empty() {
-            out.specific
-                .insert("hookEventName".into(), hook.name.into());
-            out.top
-                .insert("hookSpecificOutput".into(), Value::Object(out.specific));
-        }
-        Output {
-            stdout: if out.top.is_empty() {
-                String::new()
-            } else {
-                Value::Object(out.top).to_string()
-            },
-            exit_code: 0,
-            diagnostics: out.diagnostics,
-        }
+        })
     }
 }

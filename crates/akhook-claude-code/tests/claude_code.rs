@@ -1,12 +1,10 @@
-use akhook_agent::{Agent, DecodeError};
+use std::cell::RefCell;
+
+use akhook_agent::{Agent, HookError, Output};
 use akhook_claude_code::ClaudeCode;
 use akhook_core::{Rule, RuleSet};
-use akhook_schema::{Answer, Decision, FileAction, Hit, Kind, ToolKind};
+use akhook_schema::{Answer, Decision, Event, FileAction, Hit, Kind, ToolKind};
 use serde_json::{Value, json};
-
-fn claude() -> ClaudeCode {
-    ClaudeCode::new()
-}
 
 fn input(hook: &str, fields: Value) -> String {
     let mut input = json!({
@@ -23,128 +21,36 @@ fn input(hook: &str, fields: Value) -> String {
     input.to_string()
 }
 
-fn pre_tool_use(tool: &str, tool_input: Value) -> String {
-    input(
-        "PreToolUse",
-        json!({"tool_name": tool, "tool_input": tool_input, "tool_use_id": "toolu_1"}),
-    )
+fn tool_call(tool: &str, tool_input: Value) -> Value {
+    json!({"tool_name": tool, "tool_input": tool_input, "tool_use_id": "toolu_1"})
 }
 
-#[test]
-fn tool_calls_become_events() {
-    let bash = claude()
-        .decode(
-            "PreToolUse",
-            &pre_tool_use("Bash", json!({"command": "git push -f"})),
-        )
-        .unwrap();
-    assert_eq!(bash.kind, Kind::ToolBefore);
-    assert_eq!(
-        (bash.agent.as_str(), bash.cwd.as_str()),
-        ("claude-code", "/repo")
-    );
-    assert_eq!(bash.session.as_deref(), Some("s-1"));
-    let tool = bash.tool.unwrap();
-    assert_eq!((tool.name.as_str(), tool.kind), ("Bash", ToolKind::Shell));
-    assert_eq!(tool.command.unwrap().text, "git push -f");
-
-    let edit = claude()
-        .decode(
-            "PreToolUse",
-            &pre_tool_use(
-                "Edit",
-                json!({"file_path": "/repo/src/lib.rs", "old_string": "a", "new_string": "b"}),
-            ),
-        )
-        .unwrap();
-    let file = &edit.tool.unwrap().files[0];
-    assert_eq!(file.path, "src/lib.rs");
-    assert_eq!(file.action, FileAction::Modify);
-    assert_eq!(file.added.as_deref(), Some("b"));
-
-    let outside = claude()
-        .decode(
-            "PreToolUse",
-            &pre_tool_use("Write", json!({"file_path": "/etc/hosts", "content": "x"})),
-        )
-        .unwrap();
-    assert_eq!(outside.tool.unwrap().files[0].path, "/etc/hosts");
-
-    let multi = claude()
-        .decode(
-            "PreToolUse",
-            &pre_tool_use(
-                "MultiEdit",
-                json!({"file_path": "/repo/a.rs", "edits": [
-                    {"old_string": "x", "new_string": "one"},
-                    {"old_string": "y", "new_string": "two"}
-                ]}),
-            ),
-        )
-        .unwrap();
-    assert_eq!(
-        multi.tool.unwrap().files[0].added.as_deref(),
-        Some("one\ntwo")
-    );
-
-    let mcp = claude()
-        .decode(
-            "PreToolUse",
-            &pre_tool_use("mcp__ops__deploy", json!({"to": "prod"})),
-        )
-        .unwrap();
-    let tool = mcp.tool.unwrap();
-    assert_eq!(tool.kind, ToolKind::Mcp);
-    assert_eq!(tool.input, json!({"to": "prod"}));
+/// One hook call with rules that give `answer`: the event they were
+/// asked about, and the output.
+fn call_with(claude: &ClaudeCode, hook: &str, fields: Value, answer: Answer) -> (Event, Output) {
+    let asked = RefCell::new(None);
+    let rules = |event: &Event| {
+        *asked.borrow_mut() = Some(event.clone());
+        answer.clone()
+    };
+    let output = claude.hook(hook, &input(hook, fields), &rules).unwrap();
+    (asked.into_inner().expect("the rules were asked"), output)
 }
 
-#[test]
-fn lifecycle_hooks_become_events() {
-    let prompt = claude()
-        .decode(
-            "UserPromptSubmit",
-            &input("UserPromptSubmit", json!({"prompt": "fix it"})),
-        )
-        .unwrap();
-    assert_eq!(
-        (prompt.kind, prompt.prompt.as_deref()),
-        (Kind::Prompt, Some("fix it"))
-    );
-
-    let stop = claude()
-        .decode(
-            "Stop",
-            &input(
-                "Stop",
-                json!({"stop_hook_active": false, "last_assistant_message": "done"}),
-            ),
-        )
-        .unwrap();
-    assert_eq!(
-        (stop.kind, stop.last_message.as_deref()),
-        (Kind::Stop, Some("done"))
-    );
+fn call(hook: &str, fields: Value, answer: Answer) -> (Event, Output) {
+    call_with(&ClaudeCode::new(), hook, fields, answer)
 }
 
-#[test]
-fn bad_input_is_refused() {
-    assert!(matches!(
-        ClaudeCode::new().decode("BeforeLunch", "{}"),
-        Err(DecodeError::UnknownHook { .. })
-    ));
-    assert!(matches!(
-        ClaudeCode::new().decode("Stop", &input("SessionEnd", json!({}))),
-        Err(DecodeError::Invalid { .. })
-    ));
-    let relative = json!({"cwd": "repo", "hook_event_name": "Stop"}).to_string();
-    assert!(matches!(
-        ClaudeCode::new().decode("Stop", &relative),
-        Err(DecodeError::Invalid { .. })
-    ));
-    assert!(matches!(
-        ClaudeCode::new().decode("Stop", "not json"),
-        Err(DecodeError::Invalid { .. })
-    ));
+fn event(hook: &str, fields: Value) -> Event {
+    call(hook, fields, Answer::default()).0
+}
+
+fn stdout(output: &Output) -> Value {
+    if output.stdout.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_str(&output.stdout).unwrap()
+    }
 }
 
 fn answer(decision: Option<Decision>, context: &[&str]) -> Answer {
@@ -162,30 +68,119 @@ fn answer(decision: Option<Decision>, context: &[&str]) -> Answer {
     }
 }
 
-fn stdout(hook: &str, fields: Value, answer: &Answer) -> (Value, Vec<String>) {
-    let event = ClaudeCode::new()
-        .decode(hook, &input(hook, fields))
-        .unwrap();
-    let output = ClaudeCode::new().encode(&event, answer);
-    assert_eq!(output.exit_code, 0);
-    let stdout = if output.stdout.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_str(&output.stdout).unwrap()
-    };
-    (stdout, output.diagnostics)
+#[test]
+fn tool_calls_become_events() {
+    let bash = event(
+        "PreToolUse",
+        tool_call("Bash", json!({"command": "git push -f"})),
+    );
+    assert_eq!(bash.kind, Kind::ToolBefore);
+    assert_eq!(
+        (bash.agent.as_str(), bash.cwd.as_str()),
+        ("claude-code", "/repo")
+    );
+    assert_eq!(bash.session.as_deref(), Some("s-1"));
+    let tool = bash.tool.unwrap();
+    assert_eq!((tool.name.as_str(), tool.kind), ("Bash", ToolKind::Shell));
+    assert_eq!(tool.command.unwrap().text, "git push -f");
+
+    let edit = event(
+        "PreToolUse",
+        tool_call(
+            "Edit",
+            json!({"file_path": "/repo/src/lib.rs", "old_string": "a", "new_string": "b"}),
+        ),
+    );
+    let file = &edit.tool.unwrap().files[0];
+    assert_eq!(file.path, "src/lib.rs");
+    assert_eq!(file.action, FileAction::Modify);
+    assert_eq!(file.added.as_deref(), Some("b"));
+
+    let outside = event(
+        "PreToolUse",
+        tool_call("Write", json!({"file_path": "/etc/hosts", "content": "x"})),
+    );
+    assert_eq!(outside.tool.unwrap().files[0].path, "/etc/hosts");
+
+    let multi = event(
+        "PreToolUse",
+        tool_call(
+            "MultiEdit",
+            json!({"file_path": "/repo/a.rs", "edits": [
+                {"old_string": "x", "new_string": "one"},
+                {"old_string": "y", "new_string": "two"}
+            ]}),
+        ),
+    );
+    assert_eq!(
+        multi.tool.unwrap().files[0].added.as_deref(),
+        Some("one\ntwo")
+    );
+
+    let mcp = event(
+        "PreToolUse",
+        tool_call("mcp__ops__deploy", json!({"to": "prod"})),
+    );
+    let tool = mcp.tool.unwrap();
+    assert_eq!(tool.kind, ToolKind::Mcp);
+    assert_eq!(tool.input, json!({"to": "prod"}));
+}
+
+#[test]
+fn lifecycle_hooks_become_events() {
+    let prompt = event("UserPromptSubmit", json!({"prompt": "fix it"}));
+    assert_eq!(
+        (prompt.kind, prompt.prompt.as_deref()),
+        (Kind::Prompt, Some("fix it"))
+    );
+    let stop = event(
+        "Stop",
+        json!({"stop_hook_active": false, "last_assistant_message": "done"}),
+    );
+    assert_eq!(
+        (stop.kind, stop.last_message.as_deref()),
+        (Kind::Stop, Some("done"))
+    );
+}
+
+#[test]
+fn bad_input_is_refused() {
+    let claude = ClaudeCode::new();
+    let never = |_: &Event| -> Answer { panic!("no event, no rules") };
+    let refused = |hook: &str, input: &str| claude.hook(hook, input, &never).unwrap_err();
+    assert!(matches!(
+        refused("BeforeLunch", "{}"),
+        HookError::UnknownHook { .. }
+    ));
+    assert!(matches!(
+        refused("Stop", &input("SessionEnd", json!({}))),
+        HookError::Invalid { .. }
+    ));
+    let relative = json!({"cwd": "repo", "hook_event_name": "Stop"}).to_string();
+    assert!(matches!(
+        refused("Stop", &relative),
+        HookError::Invalid { .. }
+    ));
+    assert!(matches!(
+        refused("Stop", "not json"),
+        HookError::Invalid { .. }
+    ));
+    assert!(matches!(
+        refused("UserPromptSubmit", &input("UserPromptSubmit", json!({}))),
+        HookError::Invalid { .. }
+    ));
 }
 
 #[test]
 fn answers_become_hook_output() {
-    let bash = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}});
+    let bash = tool_call("Bash", json!({"command": "ls"}));
+    let (_, denied) = call(
+        "PreToolUse",
+        bash.clone(),
+        answer(Some(Decision::Deny), &["mind it"]),
+    );
     assert_eq!(
-        stdout(
-            "PreToolUse",
-            bash.clone(),
-            &answer(Some(Decision::Deny), &["mind it"])
-        )
-        .0,
+        stdout(&denied),
         json!({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
@@ -193,35 +188,37 @@ fn answers_become_hook_output() {
             "additionalContext": "mind it"
         }})
     );
-    assert_eq!(
-        stdout("PreToolUse", bash.clone(), &Answer::default()).0,
-        Value::Null
-    );
+    let (_, nothing) = call("PreToolUse", bash.clone(), Answer::default());
+    assert_eq!(nothing, Output::default());
 
+    let (_, blocked) = call("Stop", json!({}), answer(Some(Decision::Deny), &[]));
     assert_eq!(
-        stdout("Stop", json!({}), &answer(Some(Decision::Deny), &[])).0,
+        stdout(&blocked),
         json!({"decision": "block", "reason": "akhook [r]: why"})
     );
+
+    let (_, refused) = call("PermissionRequest", bash, answer(Some(Decision::Deny), &[]));
     assert_eq!(
-        stdout(
-            "PermissionRequest",
-            bash,
-            &answer(Some(Decision::Deny), &[])
-        )
-        .0,
+        stdout(&refused),
         json!({"hookSpecificOutput": {
             "hookEventName": "PermissionRequest",
             "decision": {"behavior": "deny", "message": "akhook [r]: why"}
         }})
     );
 
-    let (out, diagnostics) = stdout(
+    let (_, late) = call(
         "SessionEnd",
         json!({"reason": "exit"}),
-        &answer(None, &["late"]),
+        answer(Some(Decision::Ask), &["late"]),
     );
-    assert_eq!(out, Value::Null);
-    assert_eq!(diagnostics, ["Claude Code takes no context on SessionEnd"]);
+    assert_eq!(stdout(&late), Value::Null);
+    assert_eq!(
+        late.diagnostics,
+        [
+            "Claude Code takes no ask on SessionEnd",
+            "Claude Code takes no context on SessionEnd"
+        ]
+    );
 }
 
 #[test]
@@ -237,26 +234,25 @@ fn rules_answer_claude_code() {
     }]))
     .unwrap();
     let rules = RuleSet::new(rules, &akhook_std::matchers()).unwrap();
-    let event = claude()
-        .decode(
-            "PreToolUse",
-            &pre_tool_use(
-                "Write",
-                json!({"file_path": "/repo/app/.env.local", "content": "K=V"}),
-            ),
-        )
+    let input = input(
+        "PreToolUse",
+        tool_call(
+            "Write",
+            json!({"file_path": "/repo/app/.env.local", "content": "K=V"}),
+        ),
+    );
+    let output = ClaudeCode::new()
+        .hook("PreToolUse", &input, &|event| rules.answer(event))
         .unwrap();
-    let output = ClaudeCode::new().encode(&event, &rules.answer(&event));
-    let stdout: Value = serde_json::from_str(&output.stdout).unwrap();
     assert_eq!(
-        stdout["hookSpecificOutput"]["permissionDecisionReason"],
+        stdout(&output)["hookSpecificOutput"]["permissionDecisionReason"],
         "akhook [no-env]: do not touch env files"
     );
 }
 
 #[test]
 fn capabilities_follow_the_hooks() {
-    let caps = claude().capabilities();
+    let caps = ClaudeCode::new().capabilities();
     assert_eq!(caps.events.len(), 13);
     assert_eq!(
         caps.context,
@@ -309,21 +305,21 @@ fn a_host_brings_its_own_tools() {
 
     let claude =
         ClaudeCode::with_tools(akhook_claude_code::tools().named("mcp__host__run", RunShell));
-    let event = claude
-        .decode(
-            "PreToolUse",
-            &pre_tool_use("mcp__host__run", json!({"cmd": "make"})),
-        )
-        .unwrap();
-    let tool = event.tool.unwrap();
+    let (run, _) = call_with(
+        &claude,
+        "PreToolUse",
+        tool_call("mcp__host__run", json!({"cmd": "make"})),
+        Answer::default(),
+    );
+    let tool = run.tool.unwrap();
     assert_eq!(tool.kind, ToolKind::Shell);
     assert_eq!(tool.command.unwrap().text, "make");
     // Claude Code's own tools are still there.
-    let read = claude
-        .decode(
-            "PreToolUse",
-            &pre_tool_use("Read", json!({"file_path": "/repo/a"})),
-        )
-        .unwrap();
+    let (read, _) = call_with(
+        &claude,
+        "PreToolUse",
+        tool_call("Read", json!({"file_path": "/repo/a"})),
+        Answer::default(),
+    );
     assert_eq!(read.tool.unwrap().kind, ToolKind::Read);
 }

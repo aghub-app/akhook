@@ -28,6 +28,7 @@ dependencies = [
  "akhook-core",
  "akhook-schema",
  "akhook-std",
+ "serde",
  "serde_json",
 ]
 
