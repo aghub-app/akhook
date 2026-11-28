@@ -1,19 +1,11 @@
 //! UserPromptSubmit.
 
 use akhook_schema::{Answer, Event, Kind};
-use serde::Deserialize;
 
 use crate::{
     Hook,
-    types::{Common, Reply},
+    types::{Reply, UserPromptSubmit},
 };
-
-#[derive(Debug, Deserialize)]
-pub struct UserPromptSubmit {
-    #[serde(flatten)]
-    common: Common,
-    prompt: String,
-}
 
 impl Hook for UserPromptSubmit {
     const NAME: &str = "UserPromptSubmit";
@@ -24,8 +16,10 @@ impl Hook for UserPromptSubmit {
         Ok(event)
     }
 
-    /// A deny keeps the prompt from the model; context goes with it.
+    /// On a deny Claude Code drops the prompt, so the model never sees it,
+    /// and shows the user the reason. Context goes to the model with the
+    /// prompt.
     fn reply(&self, answer: &Answer) -> Reply {
-        Reply::block(Self::NAME, answer, true)
+        Reply::decision_block(Self::NAME, answer, true)
     }
 }

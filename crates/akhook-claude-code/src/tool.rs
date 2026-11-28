@@ -3,23 +3,15 @@
 
 use akhook_agent::{reason, relative};
 use akhook_schema::{Answer, Command, Decision, Event, File, FileAction, Kind, Tool, ToolKind};
-use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
     Hook,
-    types::{Common, Reply, Verdict, decision_name},
+    types::{
+        PermissionRequest, PostToolUse, PostToolUseFailure, PreToolUse, Reply, ToolCall, Verdict,
+        decision_name,
+    },
 };
-
-/// What the tool hooks get.
-#[derive(Debug, Deserialize)]
-pub struct ToolCall {
-    #[serde(flatten)]
-    pub common: Common,
-    pub tool_name: String,
-    #[serde(default)]
-    pub tool_input: Value,
-}
 
 impl ToolCall {
     fn event(&self, kind: Kind) -> Result<Event, String> {
@@ -29,9 +21,6 @@ impl ToolCall {
     }
 }
 
-#[derive(Debug, Deserialize)]
-pub struct PreToolUse(ToolCall);
-
 impl Hook for PreToolUse {
     const NAME: &str = "PreToolUse";
 
@@ -39,7 +28,9 @@ impl Hook for PreToolUse {
         self.0.event(Kind::ToolBefore)
     }
 
-    /// Allow, ask or deny the call, with the reason; context too.
+    /// `permissionDecision`: Claude Code runs the call (allow, skipping
+    /// its own permission prompt), asks the user (ask) or does not run it
+    /// and tells the model the reason (deny). Context goes to the model.
     fn reply(&self, answer: &Answer) -> Reply {
         let mut reply = Reply::context(Self::NAME, answer, true);
         if let Some(decision) = answer.decision {
@@ -51,9 +42,6 @@ impl Hook for PreToolUse {
     }
 }
 
-#[derive(Debug, Deserialize)]
-pub struct PostToolUse(ToolCall);
-
 impl Hook for PostToolUse {
     const NAME: &str = "PostToolUse";
 
@@ -61,14 +49,12 @@ impl Hook for PostToolUse {
         self.0.event(Kind::ToolAfter)
     }
 
-    /// A deny tells the model the result is not good; context too.
+    /// The call has run. On a deny Claude Code shows the model the reason
+    /// with the result; context goes to the model.
     fn reply(&self, answer: &Answer) -> Reply {
-        Reply::block(Self::NAME, answer, true)
+        Reply::decision_block(Self::NAME, answer, true)
     }
 }
-
-#[derive(Debug, Deserialize)]
-pub struct PostToolUseFailure(ToolCall);
 
 impl Hook for PostToolUseFailure {
     const NAME: &str = "PostToolUseFailure";
@@ -77,14 +63,11 @@ impl Hook for PostToolUseFailure {
         self.0.event(Kind::ToolFailed)
     }
 
-    /// Context for the model.
+    /// The call has failed. Context goes to the model; nothing to decide.
     fn reply(&self, answer: &Answer) -> Reply {
         Reply::quiet(Self::NAME, answer, true)
     }
 }
-
-#[derive(Debug, Deserialize)]
-pub struct PermissionRequest(ToolCall);
 
 impl Hook for PermissionRequest {
     const NAME: &str = "PermissionRequest";
@@ -93,7 +76,8 @@ impl Hook for PermissionRequest {
         self.0.event(Kind::Permission)
     }
 
-    /// Allow or deny the request; ask is what Claude Code does anyway.
+    /// Claude Code is about to show the user a permission prompt: allow or
+    /// deny answers it instead; ask leaves it to the user, as without akhook.
     fn reply(&self, answer: &Answer) -> Reply {
         let mut reply = Reply::context(Self::NAME, answer, false);
         let verdict = match answer.decision {

@@ -1,9 +1,10 @@
-//! What Claude Code's hooks share: the input every hook gets, and the
-//! output every hook may print.
+//! Claude Code's own types: what each hook gets on stdin, and what a hook
+//! may print.
 
 use akhook_agent::{Output, reason};
 use akhook_schema::{Answer, Decision, Event, Kind};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::NAME;
 
@@ -14,6 +15,70 @@ pub struct Common {
     #[serde(default)]
     pub session_id: Option<String>,
 }
+
+/// What the tool hooks get.
+#[derive(Debug, Deserialize)]
+pub struct ToolCall {
+    #[serde(flatten)]
+    pub common: Common,
+    pub tool_name: String,
+    #[serde(default)]
+    pub tool_input: Value,
+}
+
+/// What the stop hooks get.
+#[derive(Debug, Deserialize)]
+pub struct Stopping {
+    #[serde(flatten)]
+    pub common: Common,
+    #[serde(default)]
+    pub last_assistant_message: Option<String>,
+}
+
+// The hooks, each with its input.
+
+#[derive(Debug, Deserialize)]
+pub struct PreToolUse(pub ToolCall);
+
+#[derive(Debug, Deserialize)]
+pub struct PostToolUse(pub ToolCall);
+
+#[derive(Debug, Deserialize)]
+pub struct PostToolUseFailure(pub ToolCall);
+
+#[derive(Debug, Deserialize)]
+pub struct PermissionRequest(pub ToolCall);
+
+#[derive(Debug, Deserialize)]
+pub struct UserPromptSubmit {
+    #[serde(flatten)]
+    pub common: Common,
+    pub prompt: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Stop(pub Stopping);
+
+#[derive(Debug, Deserialize)]
+pub struct SubagentStop(pub Stopping);
+
+#[derive(Debug, Deserialize)]
+pub struct SubagentStart(pub Common);
+
+#[derive(Debug, Deserialize)]
+pub struct SessionStart(pub Common);
+
+#[derive(Debug, Deserialize)]
+pub struct SessionEnd(pub Common);
+
+#[derive(Debug, Deserialize)]
+pub struct PreCompact(pub Common);
+
+#[derive(Debug, Deserialize)]
+pub struct PostCompact(pub Common);
+
+#[derive(Debug, Deserialize)]
+pub struct Notification(pub Common);
 
 impl Common {
     pub fn event(&self, kind: Kind) -> Result<Event, String> {
@@ -102,8 +167,9 @@ impl Reply {
         reply
     }
 
-    /// `decision: "block"` for a deny, which holds Claude Code back.
-    pub fn block(name: &'static str, answer: &Answer, takes_context: bool) -> Self {
+    /// A deny as Claude Code's top-level `decision: "block"` with the
+    /// reason; what that does depends on the hook.
+    pub fn decision_block(name: &'static str, answer: &Answer, takes_context: bool) -> Self {
         let mut reply = Self::context(name, answer, takes_context);
         match answer.decision {
             None => {}

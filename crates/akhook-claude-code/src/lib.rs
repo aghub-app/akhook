@@ -1,9 +1,9 @@
 //! akhook's adapter for Claude Code.
 //!
-//! Each Claude Code hook is a type in the module for its kind of hook
-//! ([`tool`], [`prompt`], [`stop`], [`session`]): its input, the event in
-//! it and the reply to an answer, together. What they share is in
-//! [`types`].
+//! Claude Code's own types, each hook's input and the output, are in
+//! [`types`]. What akhook makes of a hook, the event in its input and its
+//! reply to an answer, is in the module for its kind of hook: [`tool`],
+//! [`prompt`], [`stop`], [`session`].
 
 mod prompt;
 mod session;
@@ -99,19 +99,19 @@ impl Agent for ClaudeCode {
 
     fn receive(&self, hook: &str, stdin: &str) -> Result<Box<dyn Call>, HookError> {
         let received = match hook {
-            tool::PreToolUse::NAME => receive::<tool::PreToolUse>(stdin),
-            tool::PostToolUse::NAME => receive::<tool::PostToolUse>(stdin),
-            tool::PostToolUseFailure::NAME => receive::<tool::PostToolUseFailure>(stdin),
-            tool::PermissionRequest::NAME => receive::<tool::PermissionRequest>(stdin),
-            prompt::UserPromptSubmit::NAME => receive::<prompt::UserPromptSubmit>(stdin),
-            stop::Stop::NAME => receive::<stop::Stop>(stdin),
-            stop::SubagentStop::NAME => receive::<stop::SubagentStop>(stdin),
-            session::SessionStart::NAME => receive::<session::SessionStart>(stdin),
-            session::SubagentStart::NAME => receive::<session::SubagentStart>(stdin),
-            session::SessionEnd::NAME => receive::<session::SessionEnd>(stdin),
-            session::PreCompact::NAME => receive::<session::PreCompact>(stdin),
-            session::PostCompact::NAME => receive::<session::PostCompact>(stdin),
-            session::Notification::NAME => receive::<session::Notification>(stdin),
+            types::PreToolUse::NAME => receive::<types::PreToolUse>(stdin),
+            types::PostToolUse::NAME => receive::<types::PostToolUse>(stdin),
+            types::PostToolUseFailure::NAME => receive::<types::PostToolUseFailure>(stdin),
+            types::PermissionRequest::NAME => receive::<types::PermissionRequest>(stdin),
+            types::UserPromptSubmit::NAME => receive::<types::UserPromptSubmit>(stdin),
+            types::Stop::NAME => receive::<types::Stop>(stdin),
+            types::SubagentStop::NAME => receive::<types::SubagentStop>(stdin),
+            types::SessionStart::NAME => receive::<types::SessionStart>(stdin),
+            types::SubagentStart::NAME => receive::<types::SubagentStart>(stdin),
+            types::SessionEnd::NAME => receive::<types::SessionEnd>(stdin),
+            types::PreCompact::NAME => receive::<types::PreCompact>(stdin),
+            types::PostCompact::NAME => receive::<types::PostCompact>(stdin),
+            types::Notification::NAME => receive::<types::Notification>(stdin),
             _ => {
                 return Err(HookError::UnknownHook {
                     agent: NAME,

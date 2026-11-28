@@ -3,15 +3,13 @@
 //! Notification. They take context at most, and no decision.
 
 use akhook_schema::{Answer, Event, Kind};
-use serde::Deserialize;
 
 use crate::{
     Hook,
-    types::{Common, Reply},
+    types::{
+        Notification, PostCompact, PreCompact, Reply, SessionEnd, SessionStart, SubagentStart,
+    },
 };
-
-#[derive(Debug, Deserialize)]
-pub struct SessionStart(Common);
 
 impl Hook for SessionStart {
     const NAME: &str = "SessionStart";
@@ -20,13 +18,11 @@ impl Hook for SessionStart {
         self.0.event(Kind::SessionStart)
     }
 
+    /// Context goes to the model at the start of the session.
     fn reply(&self, answer: &Answer) -> Reply {
         Reply::quiet(Self::NAME, answer, true)
     }
 }
-
-#[derive(Debug, Deserialize)]
-pub struct SubagentStart(Common);
 
 impl Hook for SubagentStart {
     const NAME: &str = "SubagentStart";
@@ -35,13 +31,11 @@ impl Hook for SubagentStart {
         self.0.event(Kind::SubagentStart)
     }
 
+    /// Context goes to the subagent as it starts.
     fn reply(&self, answer: &Answer) -> Reply {
         Reply::quiet(Self::NAME, answer, true)
     }
 }
-
-#[derive(Debug, Deserialize)]
-pub struct SessionEnd(Common);
 
 impl Hook for SessionEnd {
     const NAME: &str = "SessionEnd";
@@ -50,13 +44,11 @@ impl Hook for SessionEnd {
         self.0.event(Kind::SessionEnd)
     }
 
+    /// Claude Code takes nothing back here.
     fn reply(&self, answer: &Answer) -> Reply {
         Reply::quiet(Self::NAME, answer, false)
     }
 }
-
-#[derive(Debug, Deserialize)]
-pub struct PreCompact(Common);
 
 impl Hook for PreCompact {
     const NAME: &str = "PreCompact";
@@ -65,13 +57,11 @@ impl Hook for PreCompact {
         self.0.event(Kind::CompactBefore)
     }
 
+    /// Claude Code takes nothing back here.
     fn reply(&self, answer: &Answer) -> Reply {
         Reply::quiet(Self::NAME, answer, false)
     }
 }
-
-#[derive(Debug, Deserialize)]
-pub struct PostCompact(Common);
 
 impl Hook for PostCompact {
     const NAME: &str = "PostCompact";
@@ -80,13 +70,11 @@ impl Hook for PostCompact {
         self.0.event(Kind::CompactAfter)
     }
 
+    /// Claude Code takes nothing back here.
     fn reply(&self, answer: &Answer) -> Reply {
         Reply::quiet(Self::NAME, answer, false)
     }
 }
-
-#[derive(Debug, Deserialize)]
-pub struct Notification(Common);
 
 impl Hook for Notification {
     const NAME: &str = "Notification";
@@ -95,6 +83,7 @@ impl Hook for Notification {
         self.0.event(Kind::Notification)
     }
 
+    /// Claude Code takes nothing back here.
     fn reply(&self, answer: &Answer) -> Reply {
         Reply::quiet(Self::NAME, answer, false)
     }

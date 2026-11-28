@@ -1,21 +1,11 @@
 //! Stop and SubagentStop.
 
 use akhook_schema::{Answer, Event, Kind};
-use serde::Deserialize;
 
 use crate::{
     Hook,
-    types::{Common, Reply},
+    types::{Reply, Stop, Stopping, SubagentStop},
 };
-
-/// What the stop hooks get.
-#[derive(Debug, Deserialize)]
-pub struct Stopping {
-    #[serde(flatten)]
-    common: Common,
-    #[serde(default)]
-    last_assistant_message: Option<String>,
-}
 
 impl Stopping {
     fn event(&self, kind: Kind) -> Result<Event, String> {
@@ -25,9 +15,6 @@ impl Stopping {
     }
 }
 
-#[derive(Debug, Deserialize)]
-pub struct Stop(Stopping);
-
 impl Hook for Stop {
     const NAME: &str = "Stop";
 
@@ -35,14 +22,12 @@ impl Hook for Stop {
         self.0.event(Kind::Stop)
     }
 
-    /// A deny keeps Claude Code going, with the reason as what to do next.
+    /// On a deny Claude Code does not stop: it goes on, with the reason as
+    /// what to do next.
     fn reply(&self, answer: &Answer) -> Reply {
-        Reply::block(Self::NAME, answer, false)
+        Reply::decision_block(Self::NAME, answer, false)
     }
 }
-
-#[derive(Debug, Deserialize)]
-pub struct SubagentStop(Stopping);
 
 impl Hook for SubagentStop {
     const NAME: &str = "SubagentStop";
@@ -51,8 +36,9 @@ impl Hook for SubagentStop {
         self.0.event(Kind::SubagentStop)
     }
 
-    /// A deny keeps the subagent going.
+    /// On a deny the subagent does not stop: it goes on, with the reason as
+    /// what to do next.
     fn reply(&self, answer: &Answer) -> Reply {
-        Reply::block(Self::NAME, answer, false)
+        Reply::decision_block(Self::NAME, answer, false)
     }
 }
