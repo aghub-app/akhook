@@ -17,7 +17,7 @@ fn examples() {
         if !config.exists() {
             continue;
         }
-        let mut host = Host::load(ClaudeCode, &config).unwrap();
+        let host = Host::load(ClaudeCode, &config).unwrap();
         // Cases run in name order, on one host: later ones see earlier ones' state.
         let mut cases: Vec<_> = fs::read_dir(dir.join("cases"))
             .unwrap()
@@ -42,4 +42,27 @@ fn examples() {
         }
     }
     assert!(checked > 0, "no cases under {}", root.display());
+}
+
+#[test]
+fn calls_are_answered_at_once() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/parallel");
+    let host = Host::load(ClaudeCode, &dir.join("akhook.config.js")).unwrap();
+    let case: Value =
+        serde_json::from_str(&fs::read_to_string(dir.join("cases/prompt.json")).unwrap()).unwrap();
+    let input = case["input"].to_string();
+    let start = std::time::Instant::now();
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                let output = host.hook("UserPromptSubmit", &input).unwrap();
+                assert!(output.stdout.contains("checked"));
+            });
+        }
+    });
+    let took = start.elapsed();
+    // Four slow answers one after another would take 1.2s.
+    if std::thread::available_parallelism().map_or(1, |n| n.get()) >= 4 {
+        assert!(took.as_millis() < 900, "four calls took {took:?}");
+    }
 }

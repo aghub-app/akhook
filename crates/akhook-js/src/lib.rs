@@ -2,6 +2,11 @@
 //! a realm, and what it left in JS (`then` functions, matchers) called with
 //! the contract's data, as JSON. What JS asks of the host (`ctx.exec`,
 //! `ctx.state`) goes through one function the host gives: [`HostFn`].
+//! A realm stays on its thread; [`Pool`] keeps several, one per thread.
+
+mod pool;
+
+pub use pool::Pool;
 
 use std::path::Path;
 
@@ -22,7 +27,8 @@ pub struct Loaded {
 
 /// What JS asks of the host: an operation (`exec`, `state`) and its
 /// arguments, answered with a value or an error.
-pub type HostFn = dyn Fn(&str, serde_json::Value) -> Result<serde_json::Value, String>;
+pub type HostFn =
+    dyn Fn(&str, serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync;
 
 /// One realm with a config loaded.
 pub struct Js {
@@ -30,7 +36,7 @@ pub struct Js {
 }
 
 impl Js {
-    pub fn load(config: &Path, host: Box<HostFn>) -> Result<(Self, Loaded), String> {
+    pub fn load(config: &Path, host: std::sync::Arc<HostFn>) -> Result<(Self, Loaded), String> {
         let path = config
             .canonicalize()
             .map_err(|e| format!("{}: {e}", config.display()))?;
@@ -90,7 +96,7 @@ impl Js {
 }
 
 /// `__akhook_host(op, args)`: JSON in, `{"ok": ...}` or `{"err": ...}` out.
-fn install(driver: &mut Driver, host: Box<HostFn>) -> Result<(), String> {
+fn install(driver: &mut Driver, host: std::sync::Arc<HostFn>) -> Result<(), String> {
     let global = driver
         .context()
         .global_object()

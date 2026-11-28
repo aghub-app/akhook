@@ -14,7 +14,7 @@ fn main() -> Result<(), String> {
         .canonicalize()
         .map_err(|e| e.to_string())?;
     let update = args.next().as_deref() == Some("--update");
-    let mut host = Host::load(ClaudeCode, &dir.join("akhook.config.js"))?;
+    let host = Host::load(ClaudeCode, &dir.join("akhook.config.js"))?;
     let mut cases: Vec<_> = fs::read_dir(dir.join("cases"))
         .map_err(|e| e.to_string())?
         .map(|case| case.unwrap().path())

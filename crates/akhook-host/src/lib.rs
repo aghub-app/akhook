@@ -13,7 +13,7 @@ use std::{path::Path, sync::Arc};
 
 use akhook_agent::{Agent, Output};
 use akhook_core::{Outcome, RuleSet, Then, merge};
-use akhook_js::Js;
+use akhook_js::Pool;
 use akhook_schema::Moment;
 
 use calls::Calls;
@@ -22,8 +22,13 @@ pub use state::{Memory, Store};
 pub struct Host<A> {
     agent: A,
     rules: RuleSet,
-    js: Js,
+    js: Pool,
     calls: Arc<Calls>,
+}
+
+/// How many realms a host keeps: one per core, four at most.
+fn realms() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get().min(4))
 }
 
 impl<A: Agent> Host<A> {
@@ -35,7 +40,11 @@ impl<A: Agent> Host<A> {
     pub fn load_with(agent: A, config: &Path, store: Arc<dyn Store>) -> Result<Self, String> {
         let calls = Arc::new(Calls::new(store));
         let serving = calls.clone();
-        let (js, loaded) = Js::load(config, Box::new(move |op, args| serving.serve(op, args)))?;
+        let (js, loaded) = Pool::load(
+            config,
+            realms(),
+            Arc::new(move |op, args| serving.serve(op, args)),
+        )?;
         let matchers = loaded
             .matchers
             .into_iter()
@@ -49,7 +58,9 @@ impl<A: Agent> Host<A> {
         })
     }
 
-    pub fn hook(&mut self, hook: &str, stdin: &str) -> Result<Output, String> {
+    /// Answers one hook call. Calls can be answered at once from several
+    /// threads.
+    pub fn hook(&self, hook: &str, stdin: &str) -> Result<Output, String> {
         let call = self.agent.receive(hook, stdin).map_err(|e| e.to_string())?;
         let event = call.event();
         let results = self

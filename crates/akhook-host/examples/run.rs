@@ -15,7 +15,7 @@ fn main() -> Result<(), String> {
     std::io::stdin()
         .read_to_string(&mut stdin)
         .map_err(|e| e.to_string())?;
-    let mut host = Host::load(ClaudeCode, &PathBuf::from(config))?;
+    let host = Host::load(ClaudeCode, &PathBuf::from(config))?;
     let output = host.hook(&hook, &stdin)?;
     for diagnostic in &output.diagnostics {
         eprintln!("{diagnostic}");
