@@ -4,7 +4,7 @@
 use std::{
     path::Path,
     sync::Mutex,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use akhook_host::Store;
@@ -13,6 +13,9 @@ use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use serde_json::Value;
 
 const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
+
+/// How long a process waits for another to let go of the database.
+const BUSY: Duration = Duration::from_secs(10);
 
 diesel::table! {
     state (key) {
@@ -33,17 +36,27 @@ impl Sqlite {
         let url = path.to_str().ok_or("the state path is not UTF-8")?;
         let mut conn = SqliteConnection::establish(url).map_err(|e| format!("{url}: {e}"))?;
         // Processes share the database: let them wait for each other.
-        conn.batch_execute("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 10000;")
+        conn.batch_execute("PRAGMA busy_timeout = 10000;")
             .map_err(|e| e.to_string())?;
-        if let Err(error) = conn.run_pending_migrations(MIGRATIONS) {
-            // Another process may have migrated meanwhile.
-            if conn
-                .has_pending_migration(MIGRATIONS)
-                .map_err(|e| e.to_string())?
-            {
-                return Err(error.to_string());
+        // WAL, so readers and a writer go at once. It sticks to the file,
+        // but switching to it does not wait for a lock as other statements
+        // do: processes opening a new database at once retry.
+        let since = Instant::now();
+        while let Err(error) = conn.batch_execute("PRAGMA journal_mode = WAL;") {
+            if since.elapsed() > BUSY {
+                return Err(format!("{url}: {error}"));
             }
+            std::thread::sleep(Duration::from_millis(10));
         }
+        // Migrate holding the write lock from the start: a transaction that
+        // only takes it to write fails at once, without waiting, when another
+        // process writes.
+        conn.immediate_transaction(|conn| {
+            conn.run_pending_migrations(MIGRATIONS)
+                .map(drop)
+                .map_err(diesel::result::Error::QueryBuilderError)
+        })
+        .map_err(|e| format!("migrating {url}: {e}"))?;
         Ok(Self(Mutex::new(conn)))
     }
 }
@@ -139,6 +152,37 @@ mod tests {
         assert_eq!(store.get("k").unwrap(), Some(json!(1)));
         assert!(store.cas("k", Some(&json!(1)), None, None).unwrap());
         assert_eq!(store.get("k").unwrap(), None);
+    }
+
+    #[test]
+    fn processes_open_it_at_once() {
+        let dir = std::env::temp_dir().join(format!("akhook-store-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("state.db");
+        let threads: Vec<_> = (0..8)
+            .map(|i| {
+                let path = path.clone();
+                thread::spawn(move || {
+                    let store = Sqlite::open(&path).unwrap();
+                    for n in 0..20 {
+                        akhook_host::state_update(&store, "count", |v| {
+                            json!(v.and_then(|v| v.as_u64()).unwrap_or(0) + 1)
+                        })
+                        .unwrap();
+                        store
+                            .set(&format!("{i}-{n}"), Some(json!(n)), None)
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        assert_eq!(
+            Sqlite::open(&path).unwrap().get("count").unwrap(),
+            Some(json!(160))
+        );
     }
 
     #[test]

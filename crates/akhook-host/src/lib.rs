@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use calls::Calls;
-pub use state::Store;
+pub use state::{Store, update as state_update};
 
 pub struct Host<A> {
     agent: A,
