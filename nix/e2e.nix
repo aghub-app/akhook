@@ -5,13 +5,15 @@
 # Docker, so nothing touches the agent's configuration on this machine.
 { pkgs, akhook }:
 
-{ agent, packages, dir }:
+# `config` is the akhook config the project registers; the guard example's
+# unless the agent has one of its own.
+{ agent, packages, dir, config ? ../examples/guard/akhook.config.js }:
 
 let
   name = "akhook-e2e-${agent}";
   project = pkgs.runCommand "${name}-project" { } ''
     mkdir -p $out/work/node_modules $out/e2e
-    cp ${../examples/guard/akhook.config.js} $out/work/akhook.config.js
+    cp ${config} $out/work/akhook.config.js
     cp -r ${../packages/akhook} $out/work/node_modules/akhook
     cp ${./e2e.sh} $out/e2e/lib.sh
     cp -r ${dir}/. $out/e2e/

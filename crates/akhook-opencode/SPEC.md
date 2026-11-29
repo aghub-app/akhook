@@ -19,6 +19,13 @@ export `{ id, setup(ctx) }`, hooks registered with
 and OpenCode 1 is not supported. The plugin uses no import from
 `@opencode/plugin`, since `Plugin.define` only returns its argument.
 
+The end-to-end test (`nix run .#e2e-opencode`, in [`e2e/`](e2e)) runs
+nixpkgs's OpenCode, 2.3.0, headless (`opencode run`) with the
+[opencode-guard](../../examples/opencode-guard) example's rules. 2.3.0's
+tool hooks carry no `info` and no `codemode` (2.4.1 added them), so with
+2.3.0 the plugin forwards neither a tool's namespace nor whether Code Mode
+made the call.
+
 ## How the plugin reaches akhook
 
 `forward(hook, input)` in the plugin runs `$AKHOOK_BIN opencode hook <hook>`
@@ -39,7 +46,7 @@ to every input the `directory` it was loaded in and the session's
 | `tool.execute.before` | `tool.before` | `tool`, `input`, `id`, `namespace` | `deny`: throws; `ask`: OpenCode's permission prompt; `allow`: the call's own permission checks pass; `input`: the input it runs with |
 | `tool.execute.after` | `tool.after` | the same, `result` as output or `error.message` | `result`: what the model sees; `append`: text added to the result (or to the error) |
 | `session.start` | `session.before` | — | `context` |
-| `session.prompt` | `turn.before` | `prompt.text` | `deny`: throws; `context` |
+| `session.prompt` | `turn.before` | `prompt.text` | `deny`: throws, so the prompt is not admitted; `context` |
 | `session.compaction` | `compact.before` | — | `context`: added to the compaction's system prompt |
 | `session.experimental.idle` | `turn.after` | `continued` | `continue`: a synthetic message, so the session goes on |
 
@@ -61,24 +68,35 @@ or `compact.after`.
   the reason, and the model goes on. A tool call akhook could not check
   (akhook failed) does not run either; at the other hooks a failure is
   logged and nothing is applied.
+- **A denied prompt fails with a server error.** OpenCode lets no hook but
+  `execute.before` fail: a throw from the `prompt` hook is a defect, so the
+  prompt is not admitted and the request to submit it fails with HTTP 500
+  (`opencode run` prints `UnexpectedStatus: 500`). The user is not shown
+  the reason; it is in OpenCode's log, with the throw. The model never sees
+  the prompt.
 - **Ask and allow go through OpenCode's permissions.** On ask, the plugin
   calls `ctx.permission.assert` with the action `akhook` and the tool as
   resource, and its `permission.evaluate` hook makes that evaluation `ask`
   with the reason as message, whatever the configured rules say (a
-  configured `deny` for `akhook` still wins; unattended sessions deny). On
+  configured `deny` for `akhook` still wins; unattended sessions deny).
+  Headless, `opencode run` rejects the prompt with its own feedback ("This
+  non-interactive run cannot ask the user for permission, ..."), which
+  fails the call and goes to the model; with `--auto` it approves it. On
   allow, the plugin's `evaluate` hook turns the call's own `ask`
   evaluations into `allow`; denies stay.
 - **Context before a tool runs is dropped.** `execute.before` has nowhere to
   put text for the model.
 - **Context for a session and a prompt goes with every request.** The
   plugin stores it in the prompt's metadata, and its `session.context` hook
-  adds the context of every message in the request to the system prompt.
+  adds the context of every message in the request to the system prompt
+  (the request's messages carry the stored messages' metadata).
   So it stays for the rest of the session, as context does in Claude Code's
   transcript, until a compaction drops the messages it came with.
 - **After a tool, text is appended.** Context and a deny's reason are added
   to the result as text parts; a replacement is the result (a string is its
   `content`). A failed call has no result: context is added to its error's
-  message; a deny or a replacement is dropped.
+  message, which the model gets as the call's error; a deny or a
+  replacement is dropped.
 - **A deny at the end of a turn keeps the session going.** OpenCode 2's
   `experimental.idle` hook runs before a session goes idle, and input it
   admits runs in the same execution: the plugin admits the reason as a

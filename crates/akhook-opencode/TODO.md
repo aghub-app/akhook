@@ -1,16 +1,21 @@
 # TODO
 
-## Not tried against a running OpenCode
+## A denied prompt's reason
 
-The plugin was written against OpenCode 2.4.1's plugin types and docs, and
-run only against a stand-in context. To check in OpenCode itself:
+A deny on `turn.before` keeps the prompt out, but the user sees only a
+server error (`UnexpectedStatus: 500`), not the reason: OpenCode's `prompt`
+hook cannot fail (in 2.3.0 and 2.4.1 only `execute.before` can), and a
+plugin has no way to show the user a message. It needs a failure channel
+for the hook in OpenCode, or a UI one for plugins.
 
-- a throw from the `prompt` hook keeps the prompt out and shows the user its
-  message;
-- `ctx.permission.assert` from inside `execute.before` prompts the user and
-  a decline fails the call;
-- appending to a failed call's `error.message` reaches the model;
-- the stored prompt metadata reaches the `context` hook's messages.
+## The message of akhook's permission prompt
+
+The end-to-end test runs OpenCode headless, where `opencode run` answers
+the prompt without showing it: it checks that akhook's prompt is raised
+(action `akhook`, the tool as resource), that a decline fails the call and
+an approval runs it. That the user sees the reason as the prompt's message
+(`permission.evaluate` setting `message`) is only seen in an interactive
+client, and is not tried.
 
 ## The agent's last message on `turn.after`
 
@@ -40,3 +45,5 @@ hook could carry it over.
 - `subagent`, `question`, `skill`, `todowrite`, `generate_image` and
   OpenCode's other tools are `other`; `subagent`'s prompt could be read.
 - A plugin tool with a namespace of its own is taken for an MCP tool.
+- OpenCode 2.3.0 (nixpkgs's, the end-to-end test's) gives the tool hooks no
+  `info` and no `codemode`: there, no tool is `mcp` by its namespace.

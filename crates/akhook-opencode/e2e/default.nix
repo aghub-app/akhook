@@ -5,4 +5,5 @@ e2e {
   agent = "opencode";
   packages = [ pkgs.opencode ];
   dir = ./.;
+  config = ../../../examples/opencode-guard/akhook.config.js;
 }
