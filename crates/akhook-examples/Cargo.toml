@@ -12,3 +12,13 @@ akhook-codex = { path = "../akhook-codex" }
 akhook-host = { path = "../akhook-host" }
 akhook-opencode = { path = "../akhook-opencode" }
 serde_json = "1"
+
+[dev-dependencies]
+akhook-core = { path = "../akhook-core" }
+akhook-js = { path = "../akhook-js" }
+akhook-schema = { path = "../akhook-schema" }
+akhook-std = { path = "../akhook-std" }
+
+[[bench]]
+name = "omp"
+harness = false

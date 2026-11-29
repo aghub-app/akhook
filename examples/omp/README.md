@@ -80,3 +80,44 @@ Proposed, not built here:
 - an `ast` test on `file.added` (ast-grep is a Rust crate): the five
   ast-grep TTSR rules as omp writes them;
 - the agent's permission mode as an event field, for plan-mode rules.
+
+## Bench
+
+```sh
+nix shell nixpkgs#hyperfine nixpkgs#bun nixpkgs#jq -c nix develop -c examples/omp/bench.sh
+```
+
+It runs, in release builds:
+
+- `crates/akhook-examples/benches/omp.rs`: `Host::hook` per call, in
+  process, on the 21 PreToolUse calls in `cases/` (14 Bash, 7 Edit/Write),
+  round after round. The configs come from `bench.js`: omp's 37 pattern
+  rules fixed (`fixed`, Rust only), with a JS `then` (`then`), and with
+  their regexes in a JS matcher (`matcher`), at 10, 37, 100 and 1000 rules,
+  plus the example itself. Each call is timed on its own with `Instant`
+  (no statistics harness: what's wanted is p50/p99 of a call, not a mean
+  over batches). It also times `RuleSet::answer` alone on the fixed rules.
+- `crates/akhook-cli/benches/cli.rs`: the steps of an `akhook … hook`
+  process, one at a time.
+- hyperfine on `akhook claude-code hook PreToolUse`: cold (a new state
+  database each run) and warm.
+- `bench-omp.ts`: omp's own interceptor and TTSR manager, loaded from its
+  source with bun, on the same calls.
+
+On an AMD EPYC 9645 VM (8 threads, 15 GiB, Linux 7.0), the numbers were:
+
+| config | rules | p50 µs | p99 µs |
+|---|---|---|---|
+| fixed | 10 / 37 / 100 / 1000 | 5.1 / 8.0 / 15.7 / 336 | 11.8 / 25.2 / 61.0 / 1825 |
+| then | 10 / 37 / 100 / 1000 | 8.8 / 170 / 207 / 718 | 473 / 596 / 659 / 3328 |
+| matcher | 10 / 37 / 100 / 1000 | 1029 / 3247 / 10626 / 346389 | 2731 / 15474 / 36744 / 1513617 |
+| matching alone, fixed | 10 / 37 / 100 / 1000 | 1.8 / 3.4 / 8.5 / 188 | 3.7 / 13.1 / 31.1 / 913 |
+| omp's own checks (bun 1.4.4) | 37 | 1.9 | 9.2 |
+
+A whole `akhook` process takes 80–105 ms of wall time and about 225 ms of
+CPU time, with the time going almost all to startup. Loading the config
+into Xmas.JS takes about 45 ms per realm, about 40 ms of it before any rule
+(the realm and the akhook package). A host loads 4 realms in parallel
+(51–57 ms). Compiling 37 rules takes 20 ms, most of it Unicode regex
+compilation. Opening SQLite takes 0.15 ms, or 10–24 ms for a new database.
+The call itself takes 0.4 ms (fixed) to 1 ms (the example).

@@ -1,3 +1,4 @@
 /target
 /packages/akhook/node_modules
 /result
+/examples/omp/bench
