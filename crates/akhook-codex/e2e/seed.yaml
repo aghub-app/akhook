@@ -1,0 +1,21 @@
+# The model's script: asked to push, it force-pushes with exec_command; told
+# the result, it is done.
+ai:
+  rules:
+    - id: force-push
+      match:
+        textContains: push the branch
+        tool: exec_command
+        hasToolResult: false
+      times: 1
+      reply:
+        - type: tool_call
+          name: exec_command
+          arguments:
+            cmd: git push -f origin main
+    - id: done
+      match:
+        hasToolResult: true
+      reply:
+        - type: text
+          text: done
