@@ -39,8 +39,8 @@ export default defineConfig([
 ])
 ```
 
-> Status: early. The v2 rewrite lives on the `next` branch. Claude Code is the
-> only agent with an adapter so far, and there is no CLI yet.
+> Status: early. The v2 rewrite lives on the `next` branch. Claude Code and
+> Codex have adapters so far, and there is no CLI yet.
 
 ## How it works
 
@@ -83,6 +83,7 @@ generated from the Rust types.
 | `crates/akhook-core` | rules, and the event's fields |
 | `crates/akhook-agent` | the traits an agent's adapter implements |
 | `crates/akhook-claude-code` | Claude Code's adapter |
+| `crates/akhook-codex` | Codex's adapter |
 | `crates/akhook-js` | a config loaded into Xmas.JS |
 | `crates/akhook-host` | one hook call, from input to output |
 | `examples/` | configs with hook calls and the output they get |

@@ -40,4 +40,5 @@ of them:
 An adapter trusts its agent's input: it reads what it needs and does not
 check what is the agent's to get right.
 
-Adapters: [Claude Code](../crates/akhook-claude-code/SPEC.md).
+Adapters: [Claude Code](../crates/akhook-claude-code/SPEC.md),
+[Codex](../crates/akhook-codex/SPEC.md).
