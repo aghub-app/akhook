@@ -1,0 +1,4 @@
+[env]
+# Where `cargo test` writes the TS types generated from the contract's Rust
+# types (ts-rs).
+TS_RS_EXPORT_DIR = { value = "packages/akhook/generated", relative = true }

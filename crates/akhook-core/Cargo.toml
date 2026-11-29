@@ -5,6 +5,7 @@ edition = "2024"
 description = "akhook's core: rules and how they answer events, without IO"
 
 [dependencies]
+ts-rs = { version = "12", features = ["serde-json-impl"] }
 akhook-cond = { path = "../akhook-cond" }
 akhook-schema = { path = "../akhook-schema" }
 garde = { version = "0.23", default-features = false, features = ["derive"] }

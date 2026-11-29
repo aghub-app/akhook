@@ -60,6 +60,10 @@ crates/akhook-<agent>/
 
 ## Code
 
+- The contract's Rust types are its single source: `cargo test` writes
+  their TS types to `packages/akhook/generated/` (ts-rs; the directory is
+  set in `.cargo/config.toml`). Never edit those files; commit them with
+  the Rust change.
 - Validation goes through garde; report every problem with where it is.
 - New tests belong in `akhook-std` (or a crate like it) as a `Matcher`,
   never in the solver.

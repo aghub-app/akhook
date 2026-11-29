@@ -4,7 +4,8 @@ use serde_json::Value;
 /// Whether the agent gets past the moment: on a `before`, whether the thing
 /// happens; on an `after`, whether what happened stands. From the most
 /// permissive: the strictest one wins.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
 #[serde(rename_all = "snake_case")]
 pub enum Decision {
     Allow,
@@ -13,7 +14,8 @@ pub enum Decision {
 }
 
 /// A rule that held, and why.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, optional_fields)]
 pub struct Hit {
     pub rule: String,
     pub decision: Decision,
@@ -21,7 +23,8 @@ pub struct Hit {
 }
 
 /// A rule set's answer to an event.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, optional_fields)]
 pub struct Answer {
     /// The strictest decision of the rules that held; none when no rule
     /// decided.

@@ -5,5 +5,6 @@ edition = "2024"
 description = "akhook's data model: events agents send and the answers they get"
 
 [dependencies]
+ts-rs = { version = "12", features = ["serde-json-impl"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

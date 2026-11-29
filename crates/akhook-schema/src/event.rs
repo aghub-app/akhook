@@ -2,7 +2,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// When an event happens: what it is about, before or after it happens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ts_rs::TS,
+)]
+#[ts(export)]
 pub enum Moment {
     /// A session, or a subagent, starts.
     #[serde(rename = "session.before")]
@@ -53,7 +56,8 @@ impl Moment {
 
 /// An event, the same for every agent: adapters make it from the agent's
 /// own hook input.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, optional_fields)]
 pub struct Event {
     pub on: Moment,
     /// The adapter that made it.
@@ -70,7 +74,8 @@ pub struct Event {
 }
 
 /// Where an event happens.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, optional_fields)]
 pub struct Scope {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
@@ -81,7 +86,8 @@ pub struct Scope {
     pub subagent: Option<Subagent>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, optional_fields)]
 pub struct Subagent {
     pub id: String,
     #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
@@ -90,7 +96,8 @@ pub struct Subagent {
 
 /// A tool call: what it is about to do on `tool.before`, and what it did on
 /// `tool.after`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, optional_fields)]
 pub struct Tool {
     /// The call's id in its agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -104,6 +111,7 @@ pub struct Tool {
     pub input: Value,
     /// The files it reads, writes or deletes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<File>>", optional)]
     pub files: Vec<File>,
     /// The shell script it runs, for shell tools.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -116,7 +124,8 @@ pub struct Tool {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolKind {
     Read,
@@ -140,7 +149,8 @@ impl ToolKind {
     ];
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, optional_fields)]
 pub struct File {
     /// Relative to the event's cwd when the file is inside it, else
     /// absolute; `/` separates segments on every platform.
@@ -151,7 +161,8 @@ pub struct File {
     pub added: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
 #[serde(rename_all = "snake_case")]
 pub enum FileAction {
     Read,
@@ -166,7 +177,8 @@ impl FileAction {
 
 /// A turn: the prompt that starts it on `turn.before`, how it ends on
 /// `turn.after`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, optional_fields)]
 pub struct Turn {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,

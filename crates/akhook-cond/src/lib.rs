@@ -19,8 +19,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser::Serialize
 use serde_json::Value;
 
 /// A condition tree.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "snake_case")]
 pub enum Cond {
     /// Every condition holds; true when empty.
     All(Vec<Cond>),
@@ -28,10 +29,17 @@ pub enum Cond {
     Any(Vec<Cond>),
     Not(Box<Cond>),
     /// A field passes a test. A field the value does not have passes none.
-    Match {
-        field: String,
-        test: Test,
-    },
+    Match(Match),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(deny_unknown_fields)]
+pub struct Match {
+    pub field: String,
+    /// One test by name, with its arguments: `{"glob": "src/**"}`.
+    #[ts(type = "Record<string, unknown>")]
+    pub test: Test,
 }
 
 /// A test by name, with its arguments: `{"glob": "src/**"}`.
@@ -152,7 +160,8 @@ impl Matchers {
 
 /// A call of an external test: which test, with what arguments, on what
 /// value.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, optional_fields)]
 pub struct Call {
     pub test: String,
     pub args: Value,
@@ -269,7 +278,7 @@ impl Compiler<'_> {
             Cond::All(conds) => Node::All(self.nodes(conds)?),
             Cond::Any(conds) => Node::Any(self.nodes(conds)?),
             Cond::Not(cond) => Node::Not(Box::new(self.node(cond)?)),
-            Cond::Match { field, test } => {
+            Cond::Match(Match { field, test }) => {
                 let spec = self
                     .fields
                     .field(field)

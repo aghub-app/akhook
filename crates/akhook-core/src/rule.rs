@@ -11,7 +11,8 @@ use serde_json::{Map, Value};
 use crate::fields::{EventFields, element};
 
 /// A rule: on an event, when its condition holds, then an outcome.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Validate)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS, Validate)]
+#[ts(export, optional_fields)]
 #[serde(deny_unknown_fields)]
 #[garde(context(Matchers))]
 pub struct Rule {
@@ -29,6 +30,7 @@ pub struct Rule {
     /// returns is context, given with the session's next event.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[garde(custom(in_background(&self.then)))]
+    #[ts(as = "Option<bool>", optional)]
     pub background: bool,
 }
 
@@ -42,7 +44,8 @@ fn in_background(then: &Then) -> impl FnOnce(&bool, &Matchers) -> garde::Result 
 }
 
 /// What a rule does when it holds.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
 #[serde(untagged)]
 pub enum Then {
     /// This outcome.
@@ -51,15 +54,17 @@ pub enum Then {
     Js(Js),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
 pub enum Js {
     #[serde(rename = "js")]
     Js,
 }
 
 /// What a rule wants done.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "snake_case")]
 pub enum Outcome {
     /// Refuse: the tool call does not run, the prompt is not sent, the
     /// agent does not stop. The text is the reason.
