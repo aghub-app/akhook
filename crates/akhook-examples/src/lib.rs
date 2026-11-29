@@ -67,12 +67,20 @@ pub fn cases(dir: &Path) -> Result<Vec<Ran>, String> {
             hosts.insert(name.clone(), host(agent(&name)?, &dir)?);
         }
         let host = &hosts[&name];
-        host.wait();
         let input = case["input"]
             .to_string()
             .replace("{{example}}", &dir.display().to_string());
-        let output = host.hook(case["hook"].as_str().unwrap_or_default(), &input)?;
-        ran.push(Ran { path, case, output });
+        let answered = host.hook(case["hook"].as_str().unwrap_or_default(), &input)?;
+        // Background functions run right after their call, so cases stay
+        // deterministic.
+        for job in answered.background {
+            host.background(job)?;
+        }
+        ran.push(Ran {
+            path,
+            case,
+            output: answered.output,
+        });
     }
     Ok(ran)
 }
@@ -110,12 +118,13 @@ impl Memory {
 }
 
 impl Store for Memory {
-    fn get(&self, key: &str) -> Option<Value> {
-        Self::live(&mut self.0.lock().unwrap(), key)
+    fn get(&self, key: &str) -> Result<Option<Value>, String> {
+        Ok(Self::live(&mut self.0.lock().unwrap(), key))
     }
 
-    fn set(&self, key: &str, value: Option<Value>, ttl: Option<Duration>) {
+    fn set(&self, key: &str, value: Option<Value>, ttl: Option<Duration>) -> Result<(), String> {
         Self::put(&mut self.0.lock().unwrap(), key, value, ttl);
+        Ok(())
     }
 
     fn cas(
@@ -124,13 +133,13 @@ impl Store for Memory {
         expected: Option<&Value>,
         value: Option<Value>,
         ttl: Option<Duration>,
-    ) -> bool {
+    ) -> Result<bool, String> {
         let mut map = self.0.lock().unwrap();
         if Self::live(&mut map, key).as_ref() != expected {
-            return false;
+            return Ok(false);
         }
         Self::put(&mut map, key, value, ttl);
-        true
+        Ok(true)
     }
 }
 
@@ -147,18 +156,20 @@ mod tests {
     #[test]
     fn cas_writes_only_over_what_it_expects() {
         let store = Memory::default();
-        assert!(store.cas("k", None, Some(json!(1)), None));
-        assert!(!store.cas("k", None, Some(json!(2)), None));
-        assert!(store.cas("k", Some(&json!(1)), None, None));
-        assert_eq!(store.get("k"), None);
+        assert!(store.cas("k", None, Some(json!(1)), None).unwrap());
+        assert!(!store.cas("k", None, Some(json!(2)), None).unwrap());
+        assert!(store.cas("k", Some(&json!(1)), None, None).unwrap());
+        assert_eq!(store.get("k").unwrap(), None);
     }
 
     #[test]
     fn values_expire() {
         let store = Memory::default();
-        store.set("k", Some(json!("v")), Some(Duration::from_millis(20)));
-        assert_eq!(store.get("k"), Some(json!("v")));
+        store
+            .set("k", Some(json!("v")), Some(Duration::from_millis(20)))
+            .unwrap();
+        assert_eq!(store.get("k").unwrap(), Some(json!("v")));
         thread::sleep(Duration::from_millis(30));
-        assert_eq!(store.get("k"), None);
+        assert_eq!(store.get("k").unwrap(), None);
     }
 }

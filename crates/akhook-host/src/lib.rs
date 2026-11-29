@@ -3,9 +3,11 @@
 //! It receives a call through the agent's adapter, runs the matchers written
 //! in JS that the event needs, finds the rules that hold, takes each one's
 //! outcome (calling its `then` in JS when it has one), merges them and has
-//! the call reply. What JS asks of it meanwhile is in [`calls`].
+//! the call reply. What JS asks of it meanwhile is in [`calls`]. It keeps
+//! nothing between calls but what is in the [`Store`] it is given, and runs
+//! nothing after a call: functions that run in the background come back as
+//! [`Job`]s for whoever runs the host to run, with [`Host::background`].
 
-mod background;
 mod calls;
 mod state;
 
@@ -15,8 +17,9 @@ use akhook_agent::{Agent, Output};
 use akhook_core::{Outcome, RuleSet, Then, merge};
 use akhook_js::Pool;
 use akhook_schema::{Capabilities, Event, Moment};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 
-use background::{Background, Done};
 use calls::Calls;
 pub use state::Store;
 
@@ -26,12 +29,34 @@ pub struct Host<A> {
     rules: RuleSet,
     js: Pool,
     calls: Arc<Calls>,
-    background: Arc<Background>,
+}
+
+/// A call's output, and the functions to run in the background after it.
+pub struct Answered {
+    pub output: Output,
+    pub background: Vec<Job>,
+}
+
+/// A rule's function to run after its answer: the event, the elements the
+/// rule held with, and the answer's turn and `run` state as it ended.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Job {
+    pub rule: String,
+    pub event: Event,
+    pub matches: Vec<Map<String, Value>>,
+    pub turn: String,
+    pub run: Map<String, Value>,
 }
 
 /// How many realms a host keeps: one per core, four at most.
 fn realms() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get().min(4))
+}
+
+/// Where what a session's background functions returned waits for its next
+/// event that takes context.
+fn waiting(session: &str) -> String {
+    format!("akhook:background:{session}")
 }
 
 impl<A: Agent> Host<A> {
@@ -55,13 +80,12 @@ impl<A: Agent> Host<A> {
             rules,
             js,
             calls,
-            background: Arc::default(),
         })
     }
 
     /// Answers one hook call. Calls can be answered at once from several
     /// threads.
-    pub fn hook(&self, hook: &str, stdin: &str) -> Result<Output, String> {
+    pub fn hook(&self, hook: &str, stdin: &str) -> Result<Answered, String> {
         let call = self.agent.receive(hook, stdin).map_err(|e| e.to_string())?;
         let event = call.event();
         let results = self
@@ -72,28 +96,21 @@ impl<A: Agent> Host<A> {
             .collect::<Result<Vec<_>, _>>()?;
         let mut outcomes = Vec::new();
         let mut diagnostics = Vec::new();
-        let session = event.scope.session.clone().unwrap_or_default();
-        let takes_context = self
+        if self
             .capabilities
             .0
             .get(&event.on)
-            .is_some_and(|e| e.context);
-        if takes_context {
-            for done in self.background.take(&session) {
-                match done {
-                    Done::Context { rule, text } => outcomes.push((rule, Outcome::Context(text))),
-                    Done::Diagnostic(text) => diagnostics.push(text),
-                }
-            }
+            .is_some_and(|e| e.context)
+        {
+            self.waited(event, &mut outcomes, &mut diagnostics)?;
         }
-        let name = self.calls.open(event);
+        let name = self.calls.open(event)?;
+        let mut later = Vec::new();
         for matched in self.rules.matching(event, &results) {
             let id = &matched.rule.id;
             match &matched.rule.then {
                 Then::Outcome(outcome) => outcomes.push((id.clone(), outcome.clone())),
-                Then::Js(_) if matched.rule.background => {
-                    self.in_background(id, event, &matched.matches, &name, &session);
-                }
+                Then::Js(_) if matched.rule.background => later.push((id.clone(), matched.matches)),
                 Then::Js(_) => match self.js.then(id, event, &matched.matches, &name) {
                     Ok(theirs) => outcomes.extend(theirs.into_iter().map(|o| (id.clone(), o))),
                     Err(error) => {
@@ -106,55 +123,85 @@ impl<A: Agent> Host<A> {
                 },
             }
         }
-        self.calls.close(&name);
+        let (turn, run) = self.calls.close(&name);
+        let background = later
+            .into_iter()
+            .map(|(rule, matches)| Job {
+                rule,
+                event: event.clone(),
+                matches,
+                turn: turn.clone(),
+                run: run.clone(),
+            })
+            .collect();
         let mut output = call.reply(&merge(outcomes));
         output.diagnostics.extend(diagnostics);
-        Ok(output)
+        Ok(Answered { output, background })
     }
 
-    /// Blocks until no function runs in the background.
-    pub fn wait(&self) {
-        self.background.wait();
-    }
-
-    fn in_background(
-        &self,
-        rule: &str,
-        event: &Event,
-        matches: &[serde_json::Map<String, serde_json::Value>],
-        name: &str,
-        session: &str,
-    ) {
-        self.calls.hold(name);
-        self.background.start();
-        let (calls, background) = (self.calls.clone(), self.background.clone());
-        let (rule, name, session) = (rule.to_owned(), name.to_owned(), session.to_owned());
-        self.js.spawn_then(
-            &rule.clone(),
+    /// Runs a rule's function after its answer. What it returns is context
+    /// for the session's next event that takes it; any other outcome is
+    /// dropped with a diagnostic, given then too.
+    pub fn background(&self, job: Job) -> Result<(), String> {
+        let Job {
+            rule,
             event,
             matches,
-            &name.clone(),
-            move |result| {
-                let done = match result {
-                    Ok(outcomes) => outcomes
-                        .into_iter()
-                        .map(|outcome| match outcome {
-                            Outcome::Context(text) => Done::Context {
-                                rule: rule.clone(),
-                                text,
-                            },
-                            _ => Done::Diagnostic(format!(
-                                "akhook [{rule}] runs in the background: only its context is kept"
-                            )),
-                        })
-                        .collect(),
-                    Err(error) => {
-                        vec![Done::Diagnostic(format!("akhook [{rule}] failed: {error}"))]
-                    }
-                };
-                calls.close(&name);
-                background.finish(&session, done);
-            },
-        );
+            turn,
+            run,
+        } = job;
+        let name = self.calls.resume(event.clone(), turn, run);
+        let result = self.js.then(&rule, &event, &matches, &name);
+        self.calls.close(&name);
+        let done: Vec<Value> = match result {
+            Ok(outcomes) => outcomes
+                .into_iter()
+                .map(|outcome| match outcome {
+                    Outcome::Context(text) => json!({ "rule": rule, "context": text }),
+                    _ => json!({ "diagnostic": format!("akhook [{rule}] runs in the background: only its context is kept") }),
+                })
+                .collect(),
+            Err(error) => vec![json!({ "diagnostic": format!("akhook [{rule}] failed: {error}") })],
+        };
+        let key = waiting(event.scope.session.as_deref().unwrap_or_default());
+        state::update(self.calls.store.as_ref(), &key, |current| {
+            let mut all = current
+                .and_then(|v| v.as_array().cloned())
+                .unwrap_or_default();
+            all.extend(done.iter().cloned());
+            Value::Array(all)
+        })?;
+        Ok(())
+    }
+
+    /// Takes what the session's background functions left.
+    fn waited(
+        &self,
+        event: &Event,
+        outcomes: &mut Vec<(String, Outcome)>,
+        diagnostics: &mut Vec<String>,
+    ) -> Result<(), String> {
+        let store = self.calls.store.as_ref();
+        let key = waiting(event.scope.session.as_deref().unwrap_or_default());
+        let taken = loop {
+            let current = store.get(&key)?;
+            if current.is_none() || store.cas(&key, current.as_ref(), None, None)? {
+                break current;
+            }
+        };
+        for done in taken
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+        {
+            match (done["context"].as_str(), done["diagnostic"].as_str()) {
+                (Some(text), _) => {
+                    let rule = done["rule"].as_str().unwrap_or_default().to_owned();
+                    outcomes.push((rule, Outcome::Context(text.to_owned())));
+                }
+                (_, Some(text)) => diagnostics.push(text.to_owned()),
+                _ => {}
+            }
+        }
+        Ok(())
     }
 }

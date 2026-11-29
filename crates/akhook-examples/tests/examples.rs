@@ -39,8 +39,8 @@ fn calls_are_answered_at_once() {
     std::thread::scope(|scope| {
         for _ in 0..4 {
             scope.spawn(|| {
-                let output = host.hook("UserPromptSubmit", &input).unwrap();
-                assert!(output.stdout.contains("checked"));
+                let answered = host.hook("UserPromptSubmit", &input).unwrap();
+                assert!(answered.output.stdout.contains("checked"));
             });
         }
     });

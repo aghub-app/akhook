@@ -75,35 +75,23 @@ impl Pool {
         &self,
         rule: &str,
         event: &Event,
-        matches: &Matches,
+        matches: &[Map<String, Value>],
         call: &str,
     ) -> Result<Vec<Outcome>, String> {
         let (tx, rx) = mpsc::channel();
-        self.spawn_then(rule, event, matches, call, move |r| {
-            let _ = tx.send(r);
-        });
-        rx.recv().map_err(|_| "the realm went away".to_owned())?
-    }
-
-    /// Calls a rule's `then` without waiting; `done` gets its outcomes.
-    pub fn spawn_then(
-        &self,
-        rule: &str,
-        event: &Event,
-        matches: &[Map<String, Value>],
-        call: &str,
-        done: impl FnOnce(Result<Vec<Outcome>, String>) + Send + 'static,
-    ) {
         let job = Job::Then {
             rule: rule.to_owned(),
             event: Box::new(event.clone()),
             matches: matches.to_vec(),
             call: call.to_owned(),
-            done: Box::new(done),
+            done: Box::new(move |r| {
+                let _ = tx.send(r);
+            }),
         };
-        if let Err(mpsc::SendError(Job::Then { done, .. })) = self.jobs.send(job) {
-            done(Err("no realm is running".into()));
-        }
+        self.jobs
+            .send(job)
+            .map_err(|_| "no realm is running".to_owned())?;
+        rx.recv().map_err(|_| "the realm went away".to_owned())?
     }
 
     /// Calls a matcher written in JS and waits for whether it holds.

@@ -1,4 +1,5 @@
 //! The answers under way, and what JS asks of the host during one: `state`.
+//! A host keeps nothing between calls but what is in its [`Store`].
 
 use std::{
     collections::HashMap,
@@ -9,75 +10,68 @@ use std::{
 };
 
 use akhook_schema::{Event, Moment};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
-use crate::state;
+use crate::state::{self, Store};
 
 pub struct Calls {
     under_way: Mutex<HashMap<String, Under>>,
-    /// Sessions' current turns, for agents whose events carry none.
-    turns: Mutex<HashMap<String, u64>>,
     next: AtomicU64,
-    store: Arc<dyn state::Store>,
+    pub store: Arc<dyn Store>,
 }
 
-/// One answer under way: its event, its turn and its `run` state, until the
-/// answer and its functions in the background are done.
+/// One answer under way: its event, its turn and its `run` state.
 struct Under {
     event: Event,
     turn: String,
-    run: HashMap<String, Value>,
-    holders: usize,
+    run: Map<String, Value>,
 }
 
 impl Calls {
-    pub fn new(store: Arc<dyn state::Store>) -> Self {
+    pub fn new(store: Arc<dyn Store>) -> Self {
         Self {
             under_way: Mutex::default(),
-            turns: Mutex::default(),
             next: AtomicU64::default(),
             store,
         }
     }
 
-    /// Starts answering an event, and names the answer for JS.
-    pub fn open(&self, event: &Event) -> String {
-        let turn = event.scope.turn.clone().unwrap_or_else(|| {
-            let session = event.scope.session.clone().unwrap_or_default();
-            let mut turns = self.turns.lock().unwrap();
-            let turn = turns.entry(session.clone()).or_default();
-            if event.on == Moment::TurnBefore {
-                *turn += 1;
+    /// Starts answering an event, and names the answer for JS. An agent
+    /// whose events carry no turn gets one from the store: a session's turn
+    /// advances at each turn.before.
+    pub fn open(&self, event: &Event) -> Result<String, String> {
+        let turn = match &event.scope.turn {
+            Some(turn) => turn.clone(),
+            None => {
+                let session = event.scope.session.clone().unwrap_or_default();
+                let key = format!("akhook:turn:{session}");
+                let turn = if event.on == Moment::TurnBefore {
+                    state::update(self.store.as_ref(), &key, |n| {
+                        Value::from(n.and_then(|n| n.as_u64()).unwrap_or(0) + 1)
+                    })?
+                } else {
+                    self.store.get(&key)?.unwrap_or(Value::from(0))
+                };
+                format!("{session}#{turn}")
             }
-            format!("{session}#{turn}")
-        });
-        let name = self.next.fetch_add(1, Ordering::Relaxed).to_string();
-        let under = Under {
-            event: event.clone(),
-            turn,
-            run: HashMap::new(),
-            holders: 1,
         };
-        self.under_way.lock().unwrap().insert(name.clone(), under);
+        Ok(self.resume(event.clone(), turn, Map::new()))
+    }
+
+    /// Takes up an answer again, for a function that runs after it.
+    pub fn resume(&self, event: Event, turn: String, run: Map<String, Value>) -> String {
+        let name = self.next.fetch_add(1, Ordering::Relaxed).to_string();
+        self.under_way
+            .lock()
+            .unwrap()
+            .insert(name.clone(), Under { event, turn, run });
         name
     }
 
-    /// One more holder: a function in the background.
-    pub fn hold(&self, name: &str) {
-        if let Some(under) = self.under_way.lock().unwrap().get_mut(name) {
-            under.holders += 1;
-        }
-    }
-
-    /// One holder fewer; the last one ends the answer's `run` state.
-    pub fn close(&self, name: &str) {
-        let mut under_way = self.under_way.lock().unwrap();
-        if let Some(under) = under_way.get_mut(name) {
-            under.holders -= 1;
-            if under.holders == 0 {
-                under_way.remove(name);
-            }
-        }
+    /// Ends an answer: its turn and its `run` state as they stand.
+    pub fn close(&self, name: &str) -> (String, Map<String, Value>) {
+        let under = self.under_way.lock().unwrap().remove(name);
+        under.map(|u| (u.turn, u.run)).unwrap_or_default()
     }
 
     /// What JS asks of the host during an answer.

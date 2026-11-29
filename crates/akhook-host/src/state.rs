@@ -1,16 +1,17 @@
 //! `ctx.state`: what rules keep, by scope. `run` lives as long as one
 //! event's answer and stays in memory; the others go to a [`Store`].
 
-use std::{collections::HashMap, time::Duration};
+use std::time::Duration;
 
 use akhook_schema::Event;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
-/// Where state lives. Keys are opaque; a value of `None` is no value.
+/// Where state lives, given by whoever runs the host. Keys are opaque; a
+/// value of `None` is no value. Hosts in several processes may share one.
 pub trait Store: Send + Sync {
-    fn get(&self, key: &str) -> Option<Value>;
-    fn set(&self, key: &str, value: Option<Value>, ttl: Option<Duration>);
+    fn get(&self, key: &str) -> Result<Option<Value>, String>;
+    fn set(&self, key: &str, value: Option<Value>, ttl: Option<Duration>) -> Result<(), String>;
     /// Sets the value only if it is still `expected`, and says whether it did.
     fn cas(
         &self,
@@ -18,7 +19,23 @@ pub trait Store: Send + Sync {
         expected: Option<&Value>,
         value: Option<Value>,
         ttl: Option<Duration>,
-    ) -> bool;
+    ) -> Result<bool, String>;
+}
+
+/// Replaces a value with what `f` makes of it, retrying until no one else
+/// wrote in between; gives the new value.
+pub fn update(
+    store: &dyn Store,
+    key: &str,
+    f: impl Fn(Option<Value>) -> Value,
+) -> Result<Value, String> {
+    loop {
+        let current = store.get(key)?;
+        let next = f(current.clone());
+        if store.cas(key, current.as_ref(), Some(next.clone()), None)? {
+            return Ok(next);
+        }
+    }
 }
 
 /// One state operation from JS.
@@ -58,7 +75,7 @@ impl Op {
     /// the key the event puts it under.
     pub fn apply(
         self,
-        run: &mut HashMap<String, Value>,
+        run: &mut Map<String, Value>,
         store: &dyn Store,
         event: &Event,
         turn: &str,
@@ -102,12 +119,12 @@ impl Op {
         };
         let key = format!("{scoped}:{}", self.key);
         Ok(match self.op {
-            Kind::Get => store.get(&key).unwrap_or(Value::Null),
+            Kind::Get => store.get(&key)?.unwrap_or(Value::Null),
             Kind::Set => {
-                store.set(&key, self.value, ttl);
+                store.set(&key, self.value, ttl)?;
                 Value::Null
             }
-            Kind::Cas => Value::Bool(store.cas(&key, self.expected.as_ref(), self.value, ttl)),
+            Kind::Cas => Value::Bool(store.cas(&key, self.expected.as_ref(), self.value, ttl)?),
         })
     }
 }
