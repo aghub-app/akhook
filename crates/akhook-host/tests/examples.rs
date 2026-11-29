@@ -1,11 +1,22 @@
-//! Every case under examples/: a config, a hook call, and the output it
-//! should get.
+//! Every case under examples/: a config, a hook call of an agent, and the
+//! output it should get.
 
-use std::{fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
+use akhook_agent::Agent;
 use akhook_claude_code::ClaudeCode;
+use akhook_codex::Codex;
 use akhook_host::Host;
 use serde_json::Value;
+
+/// The adapter a case's `agent` names (Claude Code's when it names none).
+fn agent(name: &str) -> Box<dyn Agent> {
+    match name {
+        "claude-code" => Box::new(ClaudeCode),
+        "codex" => Box::new(Codex),
+        _ => panic!("no adapter for {name}"),
+    }
+}
 
 #[test]
 fn examples() {
@@ -17,8 +28,9 @@ fn examples() {
         if !config.exists() {
             continue;
         }
-        let host = Host::load(ClaudeCode, &config).unwrap();
-        // Cases run in name order, on one host: later ones see earlier ones' state.
+        // Cases run in name order, on one host per agent: later ones see
+        // earlier ones' state.
+        let mut hosts = BTreeMap::new();
         let mut cases: Vec<_> = fs::read_dir(dir.join("cases"))
             .unwrap()
             .map(|case| case.unwrap().path())
@@ -31,6 +43,10 @@ fn examples() {
                 "{{example}}",
                 &dir.canonicalize().unwrap().display().to_string(),
             );
+            let name = case["agent"].as_str().unwrap_or("claude-code");
+            let host = hosts
+                .entry(name.to_owned())
+                .or_insert_with(|| Host::load(agent(name), &config).unwrap());
             host.wait();
             let output = host.hook(case["hook"].as_str().unwrap(), &input).unwrap();
             let stdout = if output.stdout.is_empty() {

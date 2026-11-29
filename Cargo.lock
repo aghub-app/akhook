@@ -122,6 +122,7 @@ version = "0.1.0"
 dependencies = [
  "akhook-agent",
  "akhook-claude-code",
+ "akhook-codex",
  "akhook-cond",
  "akhook-core",
  "akhook-js",

@@ -22,6 +22,21 @@ pub trait Agent {
     fn receive(&self, hook: &str, stdin: &str) -> Result<Box<dyn Call>, HookError>;
 }
 
+/// An agent picked at run time.
+impl<A: Agent + ?Sized> Agent for Box<A> {
+    fn name(&self) -> &'static str {
+        (**self).name()
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        (**self).capabilities()
+    }
+
+    fn receive(&self, hook: &str, stdin: &str) -> Result<Box<dyn Call>, HookError> {
+        (**self).receive(hook, stdin)
+    }
+}
+
 /// A hook call, received: the event in it, and how to reply to it.
 pub trait Call {
     fn event(&self) -> &Event;
