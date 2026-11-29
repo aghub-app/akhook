@@ -29,6 +29,7 @@
         in pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           e2e-claude-code = import ./crates/akhook-claude-code/e2e { inherit pkgs; e2e = image; };
           e2e-codex = import ./crates/akhook-codex/e2e { inherit pkgs; e2e = image; };
+          e2e-opencode = import ./crates/akhook-opencode/e2e { inherit pkgs; e2e = image; };
         };
     in {
       packages = each (pkgs: { default = akhook pkgs; } // e2e pkgs);
