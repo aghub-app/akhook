@@ -93,7 +93,7 @@ nix shell nixpkgs#hyperfine nixpkgs#bun nixpkgs#jq -c nix develop -c examples/om
 |---|---|
 | `Host::hook` per call, in process | `crates/akhook-examples/benches/omp.rs` |
 | the steps of an `akhook … hook` process | `crates/akhook-cli/benches/cli.rs` |
-| the whole process, cold and warm (hyperfine) | `bench.sh` |
+| the whole process, with what the config loads kept and not (hyperfine) | `bench.sh` |
 | omp's own checks, run by bun | `bench-omp.ts` |
 
 The calls are the 21 PreToolUse calls in `cases/` (14 Bash, 7 Edit/Write;
@@ -130,44 +130,54 @@ akhook's matching at 10 / 100 / 1000 rules: p50 1.8 / 8.5 / 188 µs.
 
 ### 3. A whole `akhook claude-code hook PreToolUse` process (ms)
 
+What a config loads is kept in the state database; "kept" below is a
+process that finds it there, "nothing kept" one that loads the config
+first (here with a new database each time).
+
 | run | median wall | median CPU |
 |---|---|---|
-| no config found (process start, read the call) | 1.3 | 1.2 |
-| cold: a new state database, the example's config | 97.5 | 228 |
-| warm: the example's config, no rule holds | 102.8 | 226 |
-| warm: the example's config, a rule denies | 91.3 | 222 |
-| warm: 37 fixed rules | 104.6 | 231 |
+| no config found (process start, read the call) | 1.2 | 1.1 |
+| nothing kept: 37 fixed rules, no rule holds | 73.1 | 72 |
+| nothing kept: the example's config, a matcher in JS | 74.5 | 74 |
+| kept: 37 fixed rules, no rule holds | 23.3 | 23 |
+| kept: 37 fixed rules, a rule denies | 23.5 | 23 |
+| kept: the example's config, a matcher in JS, no rule holds | 73.7 | 73 |
+| kept: the example's config, a matcher in JS, a rule denies | 72.7 | 73 |
+| kept: the example's config, an edit that needs no JS | 24.8 | 25 |
 
-Cold and warm differ by less than the noise (±20 ms).
+Before the rules were kept and a host loaded four realms, on the same
+machine: 82–94 ms wall and 220–255 ms CPU for every one of these calls.
 
 ### 4. Where a process's time goes (ms, median)
 
 | step | time |
 |---|---|
-| process start, read the call, find the config | 1.3 |
-| open SQLite (existing / new database) | 0.15 / 10–24 |
-| load the config into one Xmas.JS realm | 45 |
+| process start, read the call, find the config | 1.2 |
+| open SQLite (existing / new database) | 0.12 / 9–10 |
+| load the config into one Xmas.JS realm | 43 |
 | … of which the realm and akhook, before any rule | 40 |
-| load it into 4 realms, as a host does | 51–57 |
 | compile the rules (37) | 20 |
-| answer the call | 0.4–1.0 |
+| a host, nothing kept: the two above, and keep what loaded | 65 |
+| a host, kept: check the files, compile the rules | 20 |
+| its first call, no JS | 0.3 |
+| its first call, JS (starts the realm) | 44 |
 
 ### What it says
 
-- **Startup dominates.** A process takes about 95 ms; the call itself is
-  under 1 ms. Most of the rest is Xmas.JS loading akhook (40 ms) and the
-  rules' regexes compiling (20 ms).
+- **Startup dominates.** The call itself is under 1 ms. A process that
+  needs no JS takes about 24 ms, 20 of them compiling the rules' regexes;
+  one that needs JS takes about 74 ms, as Xmas.JS loads akhook (40 ms).
 - **Fixed rules are cheap; JS is not.** A JS call costs 70–130 µs, so a
-  JS matcher is 100× to 1000× slower than the same rule fixed.
+  JS matcher is 100× to 1000× slower than the same rule fixed. A matcher
+  in JS also takes every call on its field into JS: 50 ms a process.
 - **Rust does not beat omp's JS.** Under bun's JIT omp's checks take
   1.9 µs, akhook's matching 3.4 µs.
 
 ### Hotspots (not fixed here)
 
-1. Every process sets up a realm and loads akhook (40 ms), and a host loads
-   4 realms where one call needs one.
-2. Regexes compile in Unicode mode: omp's `isRecord` pattern takes 2.5 ms,
-   15 µs in ASCII mode; 1000 rules take 550 ms.
+1. A process that needs JS sets up a realm and loads akhook (40 ms).
+2. Regexes compile in Unicode mode, in every process: omp's `isRecord`
+   pattern takes 2.5 ms, 15 µs in ASCII mode; 1000 rules take 550 ms.
 3. Each JS call evals a generated script and hops threads (~100 µs); matcher
    calls run one by one, unbatched, and even when the rule's glob fails.
 4. `RuleSet` finds calls and results by linear scans (quadratic in the rule

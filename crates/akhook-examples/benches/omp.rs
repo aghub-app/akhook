@@ -203,7 +203,7 @@ struct Run {
 
 fn run(config: &Path, calls: &[String], budget: Duration) -> Result<Run, String> {
     let start = Instant::now();
-    let host = Host::load(
+    let (host, _) = Host::load(
         agent("claude-code")?,
         config,
         Arc::new(Memory::default()),

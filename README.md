@@ -99,6 +99,10 @@ call's input on stdin; the answer is on stdout. Each call is a process of
 its own: it finds the nearest `akhook.config.ts` or `akhook.config.js` from
 the event's cwd up (or `--config <file>`), answers, and exits. State lives
 in SQLite at `$XDG_STATE_HOME/akhook/state.db`, so it outlives each call.
+What a config loads (its rules, as data) is kept there too, until the
+config or a module it imports changes: a call that only meets fixed rules
+starts no JS. What a config reads some other way while it loads (a file
+through `node:fs`, the environment) is not watched.
 A background function runs in a process of its own the call starts and does
 not wait for; what it returns reaches the model with the session's next
 event.

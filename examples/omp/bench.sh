@@ -5,7 +5,7 @@
 #
 # 1. in process, Host::hook per call (crates/akhook-examples/benches/omp.rs);
 # 2. the steps of an `akhook ... hook` process (crates/akhook-cli/benches/cli.rs);
-# 3. the process, cold and warm, with hyperfine;
+# 3. the process with hyperfine, with what the config loads kept and not;
 # 4. omp's own checks with bun (bench-omp.ts), on a checkout of omp v18.1.4
 #    in $OMP_SRC (cloned there when missing; ~/.cache/akhook-bench/oh-my-pi
 #    by default).
@@ -42,8 +42,16 @@ call() { # case file, cwd → stdin
 call 14-bash-plain.json "$example" >"$work/miss.json"
 call 01-bash-cat.json "$example" >"$work/hit.json"
 call 14-bash-plain.json / >"$work/none.json"
+call 18-ttsr-other-file.json "$example" >"$work/edit.json"
 hook="$akhook claude-code hook PreToolUse"
-XDG_STATE_HOME=$work/warm $hook --config "$example/akhook.config.js" <"$work/miss.json" >/dev/null
+js="--config $example/akhook.config.js"
+fixed="--config $example/bench/fixed-37.config.js"
+# What a config loads is kept once its files have been still for two
+# seconds; the step-by-step bench may have written fixed-37 just now.
+sleep 2
+state="env XDG_STATE_HOME=$work/kept"
+$state $hook $js <"$work/miss.json" >/dev/null
+$state $hook $fixed <"$work/miss.json" >/dev/null
 # One hyperfine run a call: it takes one stdin a run.
 run() { # name, stdin, command...
   local name=$1 input=$2
@@ -54,15 +62,19 @@ run() { # name, stdin, command...
     | [$s.time_wall_clock | .median, .mean, .min, .max] + [$s.time_cpu.median]
     | "| '"$name"' | \(map(. * 10000 | round / 10 | tostring) | join(" | ")) |"' "$work/one.json"
 }
-state="env XDG_STATE_HOME=$work/warm"
+new="env XDG_STATE_HOME=$work/new"
 echo "| call | median ms | mean ms | min ms | max ms | CPU ms, median |"
 echo "|---|---|---|---|---|---|"
 run "no config: process start, read the call, look for a config" "$work/none.json" "$hook"
-run "cold: a new database, the example, no rule holds" "$work/miss.json" \
-  --prepare "rm -rf $work/cold" "env XDG_STATE_HOME=$work/cold $hook"
-run "warm: the example, no rule holds" "$work/miss.json" "$state $hook"
-run "warm: the example, a rule denies" "$work/hit.json" "$state $hook"
-run "warm: fixed rules (37), no rule holds" "$work/miss.json" "$state $hook --config $example/bench/fixed-37.config.js"
+run "nothing kept, a new database: fixed rules (37), no rule holds" "$work/miss.json" \
+  --prepare "rm -rf $work/new" "$new $hook $fixed"
+run "nothing kept, a new database: the example, a matcher in JS, no rule holds" "$work/miss.json" \
+  --prepare "rm -rf $work/new" "$new $hook $js"
+run "kept: fixed rules (37), no rule holds" "$work/miss.json" "$state $hook $fixed"
+run "kept: fixed rules (37), a rule denies" "$work/hit.json" "$state $hook $fixed"
+run "kept: the example, a matcher in JS, no rule holds" "$work/miss.json" "$state $hook $js"
+run "kept: the example, a matcher in JS, a rule denies" "$work/hit.json" "$state $hook $js"
+run "kept: the example, an edit that needs no JS" "$work/edit.json" "$state $hook $js"
 echo
 
 echo "## omp's own checks"

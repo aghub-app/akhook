@@ -42,6 +42,7 @@ pub fn host(agent: Box<dyn Agent>, dir: &Path) -> Result<Host<Box<dyn Agent>>, S
         Arc::new(Memory::default()),
         realms(),
     )
+    .map(|(host, _)| host)
 }
 
 /// One case run: where it is, the case, and the output its call got.
