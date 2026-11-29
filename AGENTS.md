@@ -9,7 +9,7 @@ Concepts are in [docs/SPEC.md](docs/SPEC.md); read it first.
 ```
 docs/                SPEC.md (concepts) and one doc per concept
 examples/            configs with hook calls and the output they get; also
-                     the host's test fixtures
+                     akhook-examples's test fixtures
 packages/akhook/     the npm package, in TS (Xmas.JS runs it as is):
                      generated/ holds the contract's types, generated from
                      Rust; src/ wraps and exports them: akhook (defineConfig,
@@ -26,7 +26,9 @@ crates/
                      akhook-codex, akhook-opencode (with the OpenCode plugin
                      that forwards its hooks)
   akhook-js          a config loaded into Xmas.JS; calls into what it left in JS
-  akhook-host        receive → JS matchers → matching → then → merge → reply
+  akhook-host        a library: receive → JS matchers → matching → then →
+                     merge → reply; picks no agent
+  akhook-examples    runs examples/: picks adapters by name, a host per agent
 ```
 
 ## Boundaries
@@ -37,8 +39,8 @@ crates/
 - The host wires them (`receive` → ask the rules → `reply`) and does IO.
 - Adapters and core never depend on each other; both depend on
   `akhook-schema`. Split crates to force a boundary, not for size.
-- Everything but `akhook-js` and `akhook-host` builds for
-  `wasm32-unknown-unknown`.
+- Everything but `akhook-js`, `akhook-host` and `akhook-examples` builds
+  for `wasm32-unknown-unknown`.
 
 ## Provider crates
 
@@ -80,13 +82,13 @@ Develop in `nix develop` (Rust with the wasm target, Node).
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo build --workspace --exclude akhook-js --exclude akhook-host --target wasm32-unknown-unknown
+cargo build --workspace --exclude akhook-js --exclude akhook-host --exclude akhook-examples --target wasm32-unknown-unknown
 (cd packages/akhook && npm ci && npx tsc -p .)
 ```
 
 Run an example's cases (in name order, through one host per agent; a case
-is for Claude Code unless it says `"agent": "opencode"`; `--update` writes
-the outputs into the cases):
-`cargo run -p akhook-host --example cases -- examples/state`
+is for Claude Code unless it names another `"agent"`; `--update` writes the
+outputs into the cases):
+`cargo run -p akhook-examples -- examples/state`
 
 A new feature comes with an example under `examples/`.

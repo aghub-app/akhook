@@ -117,16 +117,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "akhook-host"
+name = "akhook-examples"
 version = "0.1.0"
 dependencies = [
  "akhook-agent",
  "akhook-claude-code",
  "akhook-codex",
+ "akhook-host",
+ "akhook-opencode",
+ "serde_json",
+]
+
+[[package]]
+name = "akhook-host"
+version = "0.1.0"
+dependencies = [
+ "akhook-agent",
  "akhook-cond",
  "akhook-core",
  "akhook-js",
- "akhook-opencode",
  "akhook-schema",
  "akhook-std",
  "serde",

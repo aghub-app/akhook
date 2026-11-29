@@ -86,14 +86,15 @@ generated from the Rust types.
 | `crates/akhook-codex` | Codex's adapter |
 | `crates/akhook-opencode` | OpenCode's adapter, and the OpenCode plugin that forwards its hooks |
 | `crates/akhook-js` | a config loaded into Xmas.JS |
-| `crates/akhook-host` | one hook call, from input to output |
+| `crates/akhook-host` | one hook call, from input to output (a library) |
+| `crates/akhook-examples` | runs `examples/`: adapters picked by name |
 | `examples/` | configs with hook calls and the output they get |
 | `docs/` | the concepts: [SPEC.md](docs/SPEC.md) |
 
 ## Examples
 
 Each directory under `examples/` has a config and the hook calls it
-answers, which are also the host's tests:
+answers, which are also `akhook-examples`'s tests:
 
 - `guard`: fixed outcomes, matched entirely in Rust
 - `review`: functions, and a matcher written in JS
@@ -108,7 +109,7 @@ A case is for Claude Code unless it names another agent (`"agent": "opencode"`).
 Run an example's cases:
 
 ```sh
-cargo run -p akhook-host --example cases -- examples/state
+cargo run -p akhook-examples -- examples/state
 ```
 
 ## Develop

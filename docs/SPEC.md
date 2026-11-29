@@ -52,10 +52,11 @@ akhook-codex        Codex's adapter                     → agent, schema
 akhook-opencode     OpenCode's adapter and plugin       → agent, schema
 akhook-js           a config in Xmas.JS                 → core, xmas-runtime
 akhook-host         the wiring, as one function         → agent, core, js, std
+akhook-examples     runs examples/                      → host, the adapters
 ```
 
 The core and the adapters do not depend on each other; both depend on
-the schema. All but `akhook-js` and `akhook-host` build for
+the schema. All but `akhook-js`, `akhook-host` and `akhook-examples` build for
 `wasm32-unknown-unknown`. Rules are written with the npm package
 `packages/akhook`; `examples/` has configs and the hook calls they answer.
 

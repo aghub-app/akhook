@@ -1,0 +1,14 @@
+[package]
+name = "akhook-examples"
+version = "0.1.0"
+edition = "2024"
+description = "Runs the examples: adapters picked by name, a host per agent"
+publish = false
+
+[dependencies]
+akhook-agent = { path = "../akhook-agent" }
+akhook-claude-code = { path = "../akhook-claude-code" }
+akhook-codex = { path = "../akhook-codex" }
+akhook-host = { path = "../akhook-host" }
+akhook-opencode = { path = "../akhook-opencode" }
+serde_json = "1"

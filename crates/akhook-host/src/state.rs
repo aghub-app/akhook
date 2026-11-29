@@ -1,11 +1,7 @@
 //! `ctx.state`: what rules keep, by scope. `run` lives as long as one
 //! event's answer and stays in memory; the others go to a [`Store`].
 
-use std::{
-    collections::HashMap,
-    sync::Mutex,
-    time::{Duration, Instant},
-};
+use std::{collections::HashMap, time::Duration};
 
 use akhook_schema::Event;
 use serde::Deserialize;
@@ -23,63 +19,6 @@ pub trait Store: Send + Sync {
         value: Option<Value>,
         ttl: Option<Duration>,
     ) -> bool;
-}
-
-/// A store in this process's memory.
-#[derive(Default)]
-pub struct Memory(Mutex<HashMap<String, (Value, Option<Instant>)>>);
-
-impl Memory {
-    fn live(map: &mut HashMap<String, (Value, Option<Instant>)>, key: &str) -> Option<Value> {
-        match map.get(key) {
-            Some((_, Some(expiry))) if *expiry <= Instant::now() => {
-                map.remove(key);
-                None
-            }
-            entry => entry.map(|(value, _)| value.clone()),
-        }
-    }
-
-    fn put(
-        map: &mut HashMap<String, (Value, Option<Instant>)>,
-        key: &str,
-        value: Option<Value>,
-        ttl: Option<Duration>,
-    ) {
-        match value {
-            Some(value) => {
-                map.insert(key.to_owned(), (value, ttl.map(|ttl| Instant::now() + ttl)));
-            }
-            None => {
-                map.remove(key);
-            }
-        }
-    }
-}
-
-impl Store for Memory {
-    fn get(&self, key: &str) -> Option<Value> {
-        Self::live(&mut self.0.lock().unwrap(), key)
-    }
-
-    fn set(&self, key: &str, value: Option<Value>, ttl: Option<Duration>) {
-        Self::put(&mut self.0.lock().unwrap(), key, value, ttl);
-    }
-
-    fn cas(
-        &self,
-        key: &str,
-        expected: Option<&Value>,
-        value: Option<Value>,
-        ttl: Option<Duration>,
-    ) -> bool {
-        let mut map = self.0.lock().unwrap();
-        if Self::live(&mut map, key).as_ref() != expected {
-            return false;
-        }
-        Self::put(&mut map, key, value, ttl);
-        true
-    }
 }
 
 /// One state operation from JS.
@@ -170,32 +109,5 @@ impl Op {
             }
             Kind::Cas => Value::Bool(store.cas(&key, self.expected.as_ref(), self.value, ttl)),
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::{thread, time::Duration};
-
-    use serde_json::json;
-
-    use super::{Memory, Store};
-
-    #[test]
-    fn cas_writes_only_over_what_it_expects() {
-        let store = Memory::default();
-        assert!(store.cas("k", None, Some(json!(1)), None));
-        assert!(!store.cas("k", None, Some(json!(2)), None));
-        assert!(store.cas("k", Some(&json!(1)), None, None));
-        assert_eq!(store.get("k"), None);
-    }
-
-    #[test]
-    fn values_expire() {
-        let store = Memory::default();
-        store.set("k", Some(json!("v")), Some(Duration::from_millis(20)));
-        assert_eq!(store.get("k"), Some(json!("v")));
-        thread::sleep(Duration::from_millis(30));
-        assert_eq!(store.get("k"), None);
     }
 }

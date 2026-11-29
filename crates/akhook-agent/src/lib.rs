@@ -8,7 +8,7 @@
 use akhook_schema::{Answer, Capabilities, Event};
 
 /// An agent akhook answers.
-pub trait Agent {
+pub trait Agent: Send + Sync {
     /// Its name, as events carry it in `agent`: `claude-code`, `codex`.
     fn name(&self) -> &'static str;
 

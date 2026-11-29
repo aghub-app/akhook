@@ -18,7 +18,7 @@ use akhook_schema::{Capabilities, Event, Moment};
 
 use background::{Background, Done};
 use calls::Calls;
-pub use state::{Memory, Store};
+pub use state::Store;
 
 pub struct Host<A> {
     agent: A,
@@ -35,12 +35,8 @@ fn realms() -> usize {
 }
 
 impl<A: Agent> Host<A> {
-    /// With state in this process's memory.
-    pub fn load(agent: A, config: &Path) -> Result<Self, String> {
-        Self::load_with(agent, config, Arc::new(Memory::default()))
-    }
-
-    pub fn load_with(agent: A, config: &Path, store: Arc<dyn Store>) -> Result<Self, String> {
+    /// A host for the config, keeping state in `store`.
+    pub fn load(agent: A, config: &Path, store: Arc<dyn Store>) -> Result<Self, String> {
         let calls = Arc::new(Calls::new(store));
         let serving = calls.clone();
         let (js, loaded) = Pool::load(
