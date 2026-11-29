@@ -5,7 +5,10 @@
     "agent": "build",
     "continued": true,
     "directory": "/repo",
+    "message": "`cargo test` fails: parse::tests::empty panics.",
     "sessionID": "ses_1"
   },
-  "stdout": null
+  "stdout": {
+    "continue": "akhook [tests-before-idle]: run `cargo test` and say whether the tests pass"
+  }
 }

@@ -38,14 +38,23 @@ ai:
           name: read
           arguments:
             path: /work/NOTES.md
-    # Kept from going idle, it says how the tests went.
-    - id: tests
+    # Kept from going idle, it says how the tests went: the first time
+    # (in the first run) that they fail, then that they pass.
+    - id: tests-fail
       match:
-        textContains: say whether it passes
+        textContains: say whether the tests pass
+        tool: shell
+      times: 1
+      reply:
+        - type: text
+          text: ran cargo test; one test fails
+    - id: tests-pass
+      match:
+        textContains: say whether the tests pass
         tool: shell
       reply:
         - type: text
-          text: ran cargo test; it passes
+          text: ran cargo test; the tests pass
     - id: done
       match:
         tool: shell

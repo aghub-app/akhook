@@ -199,7 +199,17 @@ fn turns_and_sessions_become_events() {
     assert_eq!(idle.on, Moment::TurnAfter);
     assert!(idle.turn.unwrap().continued);
     let idle = event("session.experimental.idle", json!({}));
-    assert!(!idle.turn.unwrap().continued);
+    let turn = idle.turn.unwrap();
+    assert!(!turn.continued);
+    assert_eq!(turn.message, None);
+    let idle = event(
+        "session.experimental.idle",
+        json!({"message": "the tests pass"}),
+    );
+    assert_eq!(
+        idle.turn.unwrap().message.as_deref(),
+        Some("the tests pass")
+    );
 
     assert_eq!(event("session.start", json!({})).on, Moment::SessionBefore);
     assert_eq!(

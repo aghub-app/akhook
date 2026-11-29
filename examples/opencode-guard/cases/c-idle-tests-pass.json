@@ -1,0 +1,12 @@
+{
+  "agent": "opencode",
+  "hook": "session.experimental.idle",
+  "input": {
+    "agent": "build",
+    "continued": true,
+    "directory": "/repo",
+    "message": "Fixed parse.rs; `cargo test` ran and the tests pass.",
+    "sessionID": "ses_1"
+  },
+  "stdout": null
+}

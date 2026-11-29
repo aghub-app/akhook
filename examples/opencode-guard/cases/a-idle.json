@@ -5,9 +5,10 @@
     "agent": "build",
     "continued": false,
     "directory": "/repo",
+    "message": "Fixed the off-by-one in parse.rs.",
     "sessionID": "ses_1"
   },
   "stdout": {
-    "continue": "akhook [tests-before-idle]: run `cargo test` and say whether it passes"
+    "continue": "akhook [tests-before-idle]: run `cargo test` and say whether the tests pass"
   }
 }

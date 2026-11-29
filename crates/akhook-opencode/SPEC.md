@@ -48,7 +48,7 @@ to every input the `directory` it was loaded in and the session's
 | `session.start` | `session.before` | — | `context` |
 | `session.prompt` | `turn.before` | `prompt.text` | `deny`: throws, so the prompt is not admitted; `context` |
 | `session.compaction` | `compact.before` | — | `context`: added to the compaction's system prompt |
-| `session.experimental.idle` | `turn.after` | `continued` | `continue`: a synthetic message, so the session goes on |
+| `session.experimental.idle` | `turn.after` | `message`, `continued` | `continue`: a synthetic message, so the session goes on |
 
 `session.start` is not an OpenCode hook: OpenCode has none for a session's
 start, so the plugin sends it on a session's first prompt, before
@@ -102,6 +102,11 @@ or `compact.after`.
   admits runs in the same execution: the plugin admits the reason as a
   synthetic message. `turn.continued` is the plugin's record that it did
   so since the last prompt. The hook is experimental in OpenCode.
+- **The agent's last message is read before the end of a turn.** The idle
+  hook carries no message, so the plugin reads the session's messages
+  (`ctx.session.context`, oldest first, from the last compaction on) and
+  forwards the text of the last assistant message as `turn.message`; none
+  when that message has no text or the read fails.
 - **A compaction cannot be denied.** The `compaction` hook can only change
   the summary's request or supply a summary.
 - **Tools.** `shell` (and `bash`, which runs as `shell`) gives its command;
