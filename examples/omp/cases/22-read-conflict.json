@@ -1,0 +1,31 @@
+{
+  "hook": "PostToolUse",
+  "input": {
+    "cwd": "/repo",
+    "hook_event_name": "PostToolUse",
+    "permission_mode": "default",
+    "session_id": "s-1",
+    "tool_input": {
+      "file_path": "/repo/src/lib.rs"
+    },
+    "tool_name": "Read",
+    "tool_response": {
+      "file": {
+        "content": "fn a() {}\n<<<<<<< HEAD\nfn b() -> u8 { 1 }\n=======\nfn b() -> u8 { 2 }\n>>>>>>> feature\n",
+        "filePath": "/repo/src/lib.rs",
+        "numLines": 6,
+        "startLine": 1,
+        "totalLines": 6
+      },
+      "type": "text"
+    },
+    "tool_use_id": "toolu_1",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": {
+    "hookSpecificOutput": {
+      "additionalContext": "the file read has unresolved merge conflicts: resolve each <<<<<<< ======= >>>>>>> block before going on",
+      "hookEventName": "PostToolUse"
+    }
+  }
+}

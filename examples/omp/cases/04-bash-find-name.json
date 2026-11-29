@@ -1,0 +1,22 @@
+{
+  "hook": "PreToolUse",
+  "input": {
+    "cwd": "/repo",
+    "hook_event_name": "PreToolUse",
+    "permission_mode": "default",
+    "session_id": "s-1",
+    "tool_input": {
+      "command": "find . -name '*.rs'"
+    },
+    "tool_name": "Bash",
+    "tool_use_id": "toolu_1",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "permissionDecision": "deny",
+      "permissionDecisionReason": "akhook [bash-find]: Use the Glob tool instead of find/fd. It respects .gitignore and is faster for glob patterns."
+    }
+  }
+}

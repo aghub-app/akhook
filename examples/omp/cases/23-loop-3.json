@@ -1,0 +1,22 @@
+{
+  "hook": "PostToolUse",
+  "input": {
+    "cwd": "/repo",
+    "hook_event_name": "PostToolUse",
+    "permission_mode": "default",
+    "session_id": "s-1",
+    "tool_input": {
+      "path": "src",
+      "pattern": "TODO"
+    },
+    "tool_name": "Grep",
+    "tool_response": {
+      "filenames": [],
+      "mode": "files_with_matches",
+      "numFiles": 0
+    },
+    "tool_use_id": "toolu_13",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": null
+}

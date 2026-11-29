@@ -1,0 +1,23 @@
+{
+  "hook": "PreToolUse",
+  "input": {
+    "cwd": "/repo",
+    "hook_event_name": "PreToolUse",
+    "permission_mode": "default",
+    "session_id": "s-1",
+    "tool_input": {
+      "file_path": "/repo/cmd/main.go",
+      "new_string": "for i := 0; i < len(xs); i++ {\n\tsum += xs[i]\n}",
+      "old_string": "// loop"
+    },
+    "tool_name": "Edit",
+    "tool_use_id": "toolu_1",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": {
+    "hookSpecificOutput": {
+      "additionalContext": "omp rule go-range-int: Use for i := range n instead of the C-style for i := 0; i < n; i++ loop (Go 1.22)",
+      "hookEventName": "PreToolUse"
+    }
+  }
+}
