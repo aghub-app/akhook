@@ -1,0 +1,25 @@
+{
+  "agent": "codex",
+  "hook": "PreToolUse",
+  "input": {
+    "cwd": "/repo",
+    "hook_event_name": "PreToolUse",
+    "model": "gpt-5.5-codex",
+    "permission_mode": "default",
+    "session_id": "thr_1",
+    "tool_input": {
+      "command": "git push -f origin main"
+    },
+    "tool_name": "Bash",
+    "tool_use_id": "call_1",
+    "transcript_path": "/tmp/rollout.jsonl",
+    "turn_id": "turn_1"
+  },
+  "stdout": {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "permissionDecision": "deny",
+      "permissionDecisionReason": "akhook [no-force-push]: check the remote branch before force-pushing"
+    }
+  }
+}
