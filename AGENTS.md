@@ -22,7 +22,8 @@ crates/
   akhook-schema      data model: Event, Answer, Capabilities
   akhook-core        rules: Rule, RuleSet, the event's fields
   akhook-agent       the Agent and Call traits adapters implement
-  akhook-<agent>     one adapter per agent (a provider)
+  akhook-<agent>     one adapter per agent (a provider): akhook-claude-code,
+                     akhook-codex
   akhook-js          a config loaded into Xmas.JS; calls into what it left in JS
   akhook-host        receive → JS matchers → matching → then → merge → reply
 ```

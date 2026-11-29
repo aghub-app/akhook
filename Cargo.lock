@@ -82,6 +82,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "akhook-codex"
+version = "0.1.0"
+dependencies = [
+ "akhook-agent",
+ "akhook-core",
+ "akhook-schema",
+ "akhook-std",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "akhook-cond"
 version = "0.1.0"
 dependencies = [

@@ -48,6 +48,7 @@ akhook-schema       Event, Answer, Capabilities         serde
 akhook-core         Rule, RuleSet, event fields         → cond, schema, garde
 akhook-agent        Agent and Call traits               → schema
 akhook-claude-code  Claude Code's adapter               → agent, schema
+akhook-codex        Codex's adapter                     → agent, schema
 akhook-js           a config in Xmas.JS                 → core, xmas-runtime
 akhook-host         the wiring, as one function         → agent, core, js, std
 ```
