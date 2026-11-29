@@ -49,6 +49,7 @@ akhook-core         Rule, RuleSet, event fields         → cond, schema, garde
 akhook-agent        Agent and Call traits               → schema
 akhook-claude-code  Claude Code's adapter               → agent, schema
 akhook-codex        Codex's adapter                     → agent, schema
+akhook-opencode     OpenCode's adapter and plugin       → agent, schema
 akhook-js           a config in Xmas.JS                 → core, xmas-runtime
 akhook-host         the wiring, as one function         → agent, core, js, std
 ```
@@ -60,5 +61,4 @@ the schema. All but `akhook-js` and `akhook-host` build for
 
 ## Not built yet
 
-The broker and CLI, the wasm build of the core for JS hosts, TS types
-generated from Rust, and adapters other than Claude Code's.
+The broker and CLI, and the wasm build of the core for JS hosts.
