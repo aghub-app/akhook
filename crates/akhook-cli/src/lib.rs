@@ -6,4 +6,5 @@
 pub mod agents;
 pub mod background;
 pub mod hook;
+pub mod init;
 pub mod store;

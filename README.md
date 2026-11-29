@@ -104,8 +104,13 @@ not wait for; what it returns reaches the model with the session's next
 event.
 
 ```sh
+akhook init claude-code          # or codex, opencode; --global for the user
 akhook claude-code hook PreToolUse < input.json
 ```
+
+`akhook init` registers the command with an agent, in the project or for
+the user (`--global`): a hook entry per hook for Claude Code and Codex, the
+forwarding plugin for OpenCode.
 
 ## Examples
 

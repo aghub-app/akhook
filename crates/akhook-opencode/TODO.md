@@ -1,12 +1,5 @@
 # TODO
 
-## The command the plugin runs
-
-`forward` spawns `$AKHOOK_BIN opencode hook <hook>`, which does not exist
-until akhook has a CLI (or broker). Once it does, point the plugin at it,
-and decide how the plugin is installed (`.opencode/plugins/akhook/` in a
-project, or the global config's plugins directory).
-
 ## Not tried against a running OpenCode
 
 The plugin was written against OpenCode 2.4.1's plugin types and docs, and

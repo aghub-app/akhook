@@ -24,9 +24,9 @@ and OpenCode 1 is not supported. The plugin uses no import from
 `forward(hook, input)` in the plugin runs `$AKHOOK_BIN opencode hook <hook>`
 (default `akhook`) with the input as JSON on stdin and reads the answer from
 stdout: empty means nothing to apply; stderr is shown as diagnostics.
-**akhook has no CLI yet, so this command does not exist.** The host answers
-the same calls in-process (`Host::hook(hook, stdin)`), which is how the
-examples are tested.
+`akhook init opencode` installs the plugin (`.opencode/plugins/akhook/` in a
+project, `~/.config/opencode/plugins/akhook/` with `--global`). The examples
+answer the same calls in-process (`Host::hook(hook, stdin)`).
 
 ## Hooks
 

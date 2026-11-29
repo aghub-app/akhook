@@ -158,3 +158,51 @@ fn background_functions_run_after_the_call_has_exited() {
     );
     assert_eq!(got, next["stdout"]);
 }
+
+#[test]
+fn init_registers_each_hook_once() {
+    let project = state("init");
+    fs::create_dir_all(&project).unwrap();
+    let settings = project.join(".claude/settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(&settings, r#"{"model": "opus", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "notify"}]}]}}"#).unwrap();
+    let init = |agent: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_akhook"))
+            .args(["init", agent])
+            .current_dir(&project)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    init("claude-code");
+    init("claude-code");
+    let got: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+    assert_eq!(got["model"], "opus");
+    let stop = got["hooks"]["Stop"].as_array().unwrap();
+    assert_eq!(stop.len(), 2, "{stop:?}");
+    assert_eq!(
+        stop[1]["hooks"][0]["command"],
+        "akhook claude-code hook Stop"
+    );
+    assert_eq!(
+        got["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
+        "akhook claude-code hook PreToolUse"
+    );
+
+    init("codex");
+    let codex: Value =
+        serde_json::from_str(&fs::read_to_string(project.join(".codex/hooks.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        codex["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
+        "akhook codex hook PreToolUse"
+    );
+
+    init("opencode");
+    let plugin = fs::read_to_string(project.join(".opencode/plugins/akhook/index.js")).unwrap();
+    assert!(plugin.contains("opencode"));
+}

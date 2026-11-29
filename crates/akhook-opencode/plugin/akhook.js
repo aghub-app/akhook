@@ -6,8 +6,8 @@ import { spawn } from "node:child_process"
 
 // Answers one hook: runs `$AKHOOK_BIN opencode hook <hook>` with the input as
 // JSON on stdin, and reads the answer as JSON from stdout (none: nothing to
-// apply). akhook has no CLI yet, so no such command exists: point AKHOOK_BIN
-// at one that answers this way.
+// apply). `akhook init opencode` installs this plugin; AKHOOK_BIN points it
+// at another akhook than the one on PATH.
 export const forward = (hook, input) =>
   new Promise((resolve, reject) => {
     const child = spawn(process.env.AKHOOK_BIN || "akhook", ["opencode", "hook", hook], {

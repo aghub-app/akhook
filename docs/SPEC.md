@@ -63,4 +63,4 @@ the schema. All but `akhook-js`, `akhook-host`, `akhook-examples` and `akhook-cl
 
 ## Not built yet
 
-`akhook init`, and the wasm build of the core for JS hosts.
+The wasm build of the core for JS hosts.
