@@ -28,12 +28,19 @@ pub fn agent(name: &str) -> Result<Box<dyn Agent>, String> {
     })
 }
 
+/// How many realms an example's host keeps: one per core, four at most.
+/// Cases are answered one after another, and examples/parallel at once.
+pub fn realms() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get().min(4))
+}
+
 /// A host for the example's config, its state in memory.
 pub fn host(agent: Box<dyn Agent>, dir: &Path) -> Result<Host<Box<dyn Agent>>, String> {
     Host::load(
         agent,
         &dir.join("akhook.config.js"),
         Arc::new(Memory::default()),
+        realms(),
     )
 }
 

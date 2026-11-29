@@ -27,7 +27,7 @@ use std::{
 };
 
 use akhook_core::RuleSet;
-use akhook_examples::{Memory, agent};
+use akhook_examples::{Memory, agent, realms};
 use akhook_host::Host;
 use akhook_js::Pool;
 use akhook_schema::Event;
@@ -203,7 +203,12 @@ struct Run {
 
 fn run(config: &Path, calls: &[String], budget: Duration) -> Result<Run, String> {
     let start = Instant::now();
-    let host = Host::load(agent("claude-code")?, config, Arc::new(Memory::default()))?;
+    let host = Host::load(
+        agent("claude-code")?,
+        config,
+        Arc::new(Memory::default()),
+        realms(),
+    )?;
     let load = start.elapsed();
     let hook = |input: &str| host.hook("PreToolUse", input).map(|a| a.output.stdout);
     let answers = calls
