@@ -39,8 +39,8 @@ export default defineConfig([
 ])
 ```
 
-> Status: early. The v2 rewrite lives on the `next` branch. Claude Code and
-> Codex have adapters so far, and there is no CLI yet.
+> Status: early. The v2 rewrite lives on the `next` branch. Claude Code,
+> Codex and OpenCode have adapters so far, and there is no CLI yet.
 
 ## How it works
 
@@ -84,6 +84,7 @@ generated from the Rust types.
 | `crates/akhook-agent` | the traits an agent's adapter implements |
 | `crates/akhook-claude-code` | Claude Code's adapter |
 | `crates/akhook-codex` | Codex's adapter |
+| `crates/akhook-opencode` | OpenCode's adapter, and the OpenCode plugin that forwards its hooks |
 | `crates/akhook-js` | a config loaded into Xmas.JS |
 | `crates/akhook-host` | one hook call, from input to output |
 | `examples/` | configs with hook calls and the output they get |
@@ -100,6 +101,9 @@ answers, which are also the host's tests:
 - `background`: a slow check that does not hold the agent up
 - `command`: a rule that runs a command and reads files
 - `parallel`: calls answered at once on a pool of realms
+- `opencode-guard`: rules answering OpenCode, through its plugin's hooks
+
+A case is for Claude Code unless it names another agent (`"agent": "opencode"`).
 
 Run an example's cases:
 

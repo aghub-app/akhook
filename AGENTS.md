@@ -23,7 +23,8 @@ crates/
   akhook-core        rules: Rule, RuleSet, the event's fields
   akhook-agent       the Agent and Call traits adapters implement
   akhook-<agent>     one adapter per agent (a provider): akhook-claude-code,
-                     akhook-codex
+                     akhook-codex, akhook-opencode (with the OpenCode plugin
+                     that forwards its hooks)
   akhook-js          a config loaded into Xmas.JS; calls into what it left in JS
   akhook-host        receive → JS matchers → matching → then → merge → reply
 ```
@@ -83,7 +84,8 @@ cargo build --workspace --exclude akhook-js --exclude akhook-host --target wasm3
 (cd packages/akhook && npm ci && npx tsc -p .)
 ```
 
-Run an example's cases (in name order, through one host; `--update` writes
+Run an example's cases (in name order, through one host per agent; a case
+is for Claude Code unless it says `"agent": "opencode"`; `--update` writes
 the outputs into the cases):
 `cargo run -p akhook-host --example cases -- examples/state`
 
