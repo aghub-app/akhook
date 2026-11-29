@@ -40,7 +40,7 @@ export default defineConfig([
 ```
 
 > Status: early. The v2 rewrite lives on the `next` branch. Claude Code,
-> Codex and OpenCode have adapters so far, and there is no CLI yet.
+> Codex and OpenCode have adapters so far.
 
 ## How it works
 
@@ -88,8 +88,21 @@ generated from the Rust types.
 | `crates/akhook-js` | a config loaded into Xmas.JS |
 | `crates/akhook-host` | one hook call, from input to output (a library) |
 | `crates/akhook-examples` | runs `examples/`: adapters picked by name |
+| `crates/akhook-cli` | the `akhook` command |
 | `examples/` | configs with hook calls and the output they get |
 | `docs/` | the concepts: [SPEC.md](docs/SPEC.md) |
+
+## The command
+
+An agent runs `akhook <agent> hook <name>` for each hook call, with the
+call's input on stdin; the answer is on stdout. Each call is a process of
+its own: it finds the nearest `akhook.config.ts` or `akhook.config.js` from
+the event's cwd up (or `--config <file>`), answers, and exits. State lives
+in SQLite at `$XDG_STATE_HOME/akhook/state.db`, so it outlives each call.
+
+```sh
+akhook claude-code hook PreToolUse < input.json
+```
 
 ## Examples
 

@@ -53,13 +53,14 @@ akhook-opencode     OpenCode's adapter and plugin       → agent, schema
 akhook-js           a config in Xmas.JS                 → core, xmas-runtime
 akhook-host         the wiring, as one function         → agent, core, js, std
 akhook-examples     runs examples/                      → host, the adapters
+akhook-cli          the `akhook` command                → host, the adapters, diesel
 ```
 
 The core and the adapters do not depend on each other; both depend on
-the schema. All but `akhook-js`, `akhook-host` and `akhook-examples` build for
+the schema. All but `akhook-js`, `akhook-host`, `akhook-examples` and `akhook-cli` build for
 `wasm32-unknown-unknown`. Rules are written with the npm package
 `packages/akhook`; `examples/` has configs and the hook calls they answer.
 
 ## Not built yet
 
-The broker and CLI, and the wasm build of the core for JS hosts.
+`akhook init`, and the wasm build of the core for JS hosts.

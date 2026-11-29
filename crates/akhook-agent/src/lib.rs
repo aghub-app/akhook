@@ -17,6 +17,10 @@ pub trait Agent: Send + Sync {
     /// agent cannot carry.
     fn capabilities(&self) -> Capabilities;
 
+    /// The hooks it answers, by their names in the agent: what a host
+    /// registers.
+    fn hooks(&self) -> &'static [&'static str];
+
     /// A call of one of its hooks. `hook` is the hook's name in the agent
     /// (`PreToolUse`); `stdin` is what the hook got.
     fn receive(&self, hook: &str, stdin: &str) -> Result<Box<dyn Call>, HookError>;
@@ -30,6 +34,10 @@ impl<A: Agent + ?Sized> Agent for Box<A> {
 
     fn capabilities(&self) -> Capabilities {
         (**self).capabilities()
+    }
+
+    fn hooks(&self) -> &'static [&'static str] {
+        (**self).hooks()
     }
 
     fn receive(&self, hook: &str, stdin: &str) -> Result<Box<dyn Call>, HookError> {

@@ -81,6 +81,22 @@ impl Agent for Codex {
         )
     }
 
+    fn hooks(&self) -> &'static [&'static str] {
+        &[
+            types::PreToolUse::NAME,
+            types::PermissionRequest::NAME,
+            types::PostToolUse::NAME,
+            types::UserPromptSubmit::NAME,
+            types::Stop::NAME,
+            types::SubagentStop::NAME,
+            types::SessionStart::NAME,
+            types::SubagentStart::NAME,
+            types::SessionEnd::NAME,
+            types::PreCompact::NAME,
+            types::PostCompact::NAME,
+        ]
+    }
+
     fn receive(&self, hook: &str, stdin: &str) -> Result<Box<dyn Call>, HookError> {
         let received = match hook {
             types::PreToolUse::NAME => receive::<types::PreToolUse>(stdin),

@@ -1,0 +1,21 @@
+[package]
+name = "akhook-cli"
+version = "0.1.0"
+edition = "2024"
+description = "akhook's command: answers agents' hook calls, one process per call"
+
+[[bin]]
+name = "akhook"
+path = "src/main.rs"
+
+[dependencies]
+akhook-agent = { path = "../akhook-agent" }
+akhook-claude-code = { path = "../akhook-claude-code" }
+akhook-codex = { path = "../akhook-codex" }
+akhook-host = { path = "../akhook-host" }
+akhook-opencode = { path = "../akhook-opencode" }
+diesel = { version = "2.4", default-features = false, features = ["sqlite"] }
+diesel_migrations = { version = "2.4", features = ["sqlite"] }
+# The SQLite library itself, built in: no system library to depend on.
+libsqlite3-sys = { version = "0.35", features = ["bundled"] }
+serde_json = "1"

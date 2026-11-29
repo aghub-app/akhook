@@ -86,6 +86,17 @@ impl Agent for OpenCode {
         )
     }
 
+    fn hooks(&self) -> &'static [&'static str] {
+        &[
+            types::ExecuteBefore::NAME,
+            types::ExecuteAfter::NAME,
+            types::SessionStart::NAME,
+            types::Prompt::NAME,
+            types::Compaction::NAME,
+            types::Idle::NAME,
+        ]
+    }
+
     fn receive(&self, hook: &str, stdin: &str) -> Result<Box<dyn Call>, HookError> {
         let received = match hook {
             types::ExecuteBefore::NAME => receive::<types::ExecuteBefore>(stdin),

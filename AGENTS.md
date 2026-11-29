@@ -29,6 +29,8 @@ crates/
   akhook-host        a library: receive → JS matchers → matching → then →
                      merge → reply; picks no agent
   akhook-examples    runs examples/: picks adapters by name, a host per agent
+  akhook-cli         the `akhook` command: a process per hook call, state in
+                     SQLite (Diesel, with migrations)
 ```
 
 ## Boundaries
@@ -39,8 +41,10 @@ crates/
 - The host wires them (`receive` → ask the rules → `reply`) and does IO.
 - Adapters and core never depend on each other; both depend on
   `akhook-schema`. Split crates to force a boundary, not for size.
-- Everything but `akhook-js`, `akhook-host` and `akhook-examples` builds
-  for `wasm32-unknown-unknown`.
+- Everything but `akhook-js`, `akhook-host`, `akhook-examples` and
+  `akhook-cli` builds for `wasm32-unknown-unknown`.
+- Entries (`akhook-cli`, `akhook-examples`) pick the adapters and the
+  store; the host picks neither.
 
 ## Provider crates
 
@@ -82,7 +86,7 @@ Develop in `nix develop` (Rust with the wasm target, Node).
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo build --workspace --exclude akhook-js --exclude akhook-host --exclude akhook-examples --target wasm32-unknown-unknown
+cargo build --workspace --exclude akhook-js --exclude akhook-host --exclude akhook-examples --exclude akhook-cli --target wasm32-unknown-unknown
 (cd packages/akhook && npm ci && npx tsc -p .)
 ```
 
