@@ -1,0 +1,19 @@
+{
+  "agent": "opencode",
+  "hook": "session.prompt",
+  "input": {
+    "agent": "build",
+    "directory": "/repo",
+    "messageID": "msg_1",
+    "prompt": {
+      "files": [],
+      "text": "Deploy the new build to staging"
+    },
+    "sessionID": "ses_1"
+  },
+  "stdout": {
+    "context": [
+      "deploys follow the release checklist in docs/release.md"
+    ]
+  }
+}

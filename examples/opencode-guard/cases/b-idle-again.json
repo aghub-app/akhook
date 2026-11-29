@@ -1,0 +1,11 @@
+{
+  "agent": "opencode",
+  "hook": "session.experimental.idle",
+  "input": {
+    "agent": "build",
+    "continued": true,
+    "directory": "/repo",
+    "sessionID": "ses_1"
+  },
+  "stdout": null
+}

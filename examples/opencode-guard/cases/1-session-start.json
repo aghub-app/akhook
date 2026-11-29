@@ -1,0 +1,14 @@
+{
+  "agent": "opencode",
+  "hook": "session.start",
+  "input": {
+    "agent": "build",
+    "directory": "/repo",
+    "sessionID": "ses_1"
+  },
+  "stdout": {
+    "context": [
+      "this repo builds with `cargo`; run `cargo test` before you finish"
+    ]
+  }
+}
