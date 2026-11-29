@@ -8,13 +8,7 @@ use std::{
     sync::Arc,
 };
 
-use akhook_host::Host;
-
-use crate::{agents::agent, store::Sqlite};
-
-/// How many realms a process's host keeps: it answers one call, or runs
-/// one background function.
-pub const REALMS: usize = 1;
+use crate::{agents::agent, cache, store::Sqlite};
 
 const CONFIGS: [&str; 2] = ["akhook.config.ts", "akhook.config.js"];
 
@@ -34,7 +28,7 @@ pub fn hook(name: &str, hook: &str, config: Option<PathBuf>) -> Result<i32, Stri
     let Some(config) = config.or_else(|| find(Path::new(&cwd))) else {
         return Ok(0);
     };
-    let host = Host::load(agent, &config, Arc::new(Sqlite::open(&state())?), REALMS)?;
+    let host = cache::host(agent, &config, Arc::new(Sqlite::open(&state())?))?;
     let answered = host.hook(hook, &stdin)?;
     for diagnostic in &answered.output.diagnostics {
         eprintln!("{diagnostic}");

@@ -27,10 +27,11 @@ crates/
                      that forwards its hooks)
   akhook-js          a config loaded into Xmas.JS; calls into what it left in JS
   akhook-host        a library: receive → JS matchers → matching → then →
-                     merge → reply; picks no agent
+                     merge → reply; picks no agent; given what a config
+                     loaded before, starts JS only for a call that needs it
   akhook-examples    runs examples/: picks adapters by name, a host per agent
-  akhook-cli         the `akhook` command: a process per hook call, state in
-                     SQLite (Diesel, with migrations)
+  akhook-cli         the `akhook` command: a process per hook call, state
+                     and what configs load in SQLite (Diesel, with migrations)
 ```
 
 ## Boundaries
@@ -43,8 +44,8 @@ crates/
   `akhook-schema`. Split crates to force a boundary, not for size.
 - Everything but `akhook-js`, `akhook-host`, `akhook-examples` and
   `akhook-cli` builds for `wasm32-unknown-unknown`.
-- Entries (`akhook-cli`, `akhook-examples`) pick the adapters and the
-  store; the host picks neither.
+- Entries (`akhook-cli`, `akhook-examples`) pick the adapters, the store
+  and how many realms a host keeps; the host picks none of them.
 
 ## Provider crates
 

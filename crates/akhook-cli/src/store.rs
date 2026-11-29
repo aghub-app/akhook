@@ -1,5 +1,6 @@
 //! State in SQLite, through Diesel: one database that every akhook process
-//! of the user shares, its schema kept by migrations.
+//! of the user shares, its schema kept by migrations. What configs load is
+//! kept in it too: see [`cache`](crate::cache).
 
 use std::{
     path::Path,
@@ -25,7 +26,7 @@ diesel::table! {
     }
 }
 
-pub struct Sqlite(Mutex<SqliteConnection>);
+pub struct Sqlite(pub(crate) Mutex<SqliteConnection>);
 
 impl Sqlite {
     /// Opens the database, making it and bringing its schema up to date.

@@ -22,11 +22,16 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Map;
 use xmas_runtime::{driver::Driver, entry, host::Host};
 
-/// What a config gives: its rules as data, and the matchers it wrote in JS.
-#[derive(Debug, Deserialize)]
+/// What a config gives: its rules as data, the matchers it wrote in JS, and
+/// the modules it was loaded from: the config and all it imports, each by
+/// its file's path (its URL, for one that was fetched). It is plain data: a
+/// realm that loads the same modules gives the same.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Loaded {
     pub rules: Vec<Rule>,
     pub matchers: Vec<String>,
+    #[serde(default)]
+    pub modules: Vec<String>,
 }
 
 /// What JS asks of the host: an operation (`exec`, `state`) and its
@@ -48,7 +53,9 @@ impl Js {
         install(&mut driver, host)?;
         entry::evaluate_file(&mut driver, &path)?;
         let mut js = Self { driver };
-        let loaded = js.call("__akhook.load(__xmas_entry.default)")?;
+        let mut loaded: Loaded = js.call("__akhook.load(__xmas_entry.default)")?;
+        let modules = js.driver.host.modules.all();
+        loaded.modules = modules.iter().map(|m| m.path.clone()).collect();
         Ok((js, loaded))
     }
 

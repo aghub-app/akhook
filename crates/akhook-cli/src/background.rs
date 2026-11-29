@@ -10,13 +10,9 @@ use std::{
     sync::Arc,
 };
 
-use akhook_host::{Host, Job};
+use akhook_host::Job;
 
-use crate::{
-    agents::agent,
-    hook::{REALMS, state},
-    store::Sqlite,
-};
+use crate::{agents::agent, cache, hook::state, store::Sqlite};
 
 /// Starts a process for the job and leaves it running. It is a process
 /// group of its own, so an agent that ends the hook's group leaves it be;
@@ -57,11 +53,6 @@ pub fn run(name: &str, config: &Path) -> Result<(), String> {
         .read_to_string(&mut stdin)
         .map_err(|e| e.to_string())?;
     let job: Job = serde_json::from_str(&stdin).map_err(|e| e.to_string())?;
-    let host = Host::load(
-        agent(name)?,
-        config,
-        Arc::new(Sqlite::open(&state())?),
-        REALMS,
-    )?;
+    let host = cache::host(agent(name)?, config, Arc::new(Sqlite::open(&state())?))?;
     host.background(job)
 }
