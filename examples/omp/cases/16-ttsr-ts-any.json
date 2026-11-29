@@ -1,0 +1,22 @@
+{
+  "hook": "PreToolUse",
+  "input": {
+    "cwd": "/repo",
+    "hook_event_name": "PreToolUse",
+    "permission_mode": "default",
+    "session_id": "s-1",
+    "tool_input": {
+      "content": "export function parse(input: any) {\n  const data = JSON.parse(input)\n  if (data.ok) process(data)\n}\n",
+      "file_path": "/repo/src/parse.ts"
+    },
+    "tool_name": "Write",
+    "tool_use_id": "toolu_1",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": {
+    "hookSpecificOutput": {
+      "additionalContext": "omp rule ts-no-any: Never use `any` in TypeScript annotations or assertions — use `unknown`, generics, a schema parse at trust boundaries, or the actual type",
+      "hookEventName": "PreToolUse"
+    }
+  }
+}

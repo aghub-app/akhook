@@ -1,0 +1,18 @@
+{
+  "hook": "PreToolUse",
+  "input": {
+    "cwd": "/repo",
+    "hook_event_name": "PreToolUse",
+    "permission_mode": "default",
+    "session_id": "s-1",
+    "tool_input": {
+      "file_path": "/repo/README.md",
+      "new_string": "Avoid `Box::leak`.",
+      "old_string": "x"
+    },
+    "tool_name": "Edit",
+    "tool_use_id": "toolu_1",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": null
+}

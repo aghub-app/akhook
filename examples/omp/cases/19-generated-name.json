@@ -1,0 +1,23 @@
+{
+  "hook": "PreToolUse",
+  "input": {
+    "cwd": "/repo",
+    "hook_event_name": "PreToolUse",
+    "permission_mode": "default",
+    "session_id": "s-1",
+    "tool_input": {
+      "content": "package v1\n",
+      "file_path": "/repo/api/v1/service.pb.go"
+    },
+    "tool_name": "Write",
+    "tool_use_id": "toolu_1",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "permissionDecision": "deny",
+      "permissionDecisionReason": "akhook [generated-name]: this file name marks it as generated. Auto-generated files should not be edited directly. Instead: 1. Find the source file or generator configuration 2. Make changes to the source 3. Regenerate the file"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "hook": "PreToolUse",
+  "input": {
+    "cwd": "{{example}}/project",
+    "hook_event_name": "PreToolUse",
+    "permission_mode": "default",
+    "session_id": "s-1",
+    "tool_input": {
+      "file_path": "{{example}}/project/main.go",
+      "new_string": "func main() { run() }",
+      "old_string": "func main() {}"
+    },
+    "tool_name": "Edit",
+    "tool_use_id": "toolu_1",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": null
+}

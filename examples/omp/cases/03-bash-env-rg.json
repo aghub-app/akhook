@@ -1,0 +1,22 @@
+{
+  "hook": "PreToolUse",
+  "input": {
+    "cwd": "/repo",
+    "hook_event_name": "PreToolUse",
+    "permission_mode": "default",
+    "session_id": "s-1",
+    "tool_input": {
+      "command": "cd src && FOO=1 rg TODO ."
+    },
+    "tool_name": "Bash",
+    "tool_use_id": "toolu_1",
+    "transcript_path": "/tmp/t.jsonl"
+  },
+  "stdout": {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "permissionDecision": "deny",
+      "permissionDecisionReason": "akhook [bash-grep]: Use the Grep tool instead of grep/rg. It respects .gitignore and provides structured output."
+    }
+  }
+}
