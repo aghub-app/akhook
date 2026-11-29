@@ -45,8 +45,7 @@ an atomic `update`. Commands and files come from the runtime's own modules
 not hold the hook up: its context reaches the model with the session's
 next event. A function that fails denies on `tool.before`.
 
-`plugin()` from `akhook/plugin` turns a plugin written for Claude Code's
-hooks into such rules. `examples/` shows each of these.
+`examples/` shows each of these.
 
 ## Rule sets
 

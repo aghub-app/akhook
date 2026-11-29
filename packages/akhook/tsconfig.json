@@ -7,7 +7,7 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
-    "types": ["node"],
+    "types": [],
     "skipLibCheck": true
   },
   "include": ["src", "generated", "test"]

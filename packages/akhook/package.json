@@ -6,11 +6,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./when": "./src/when.ts",
-    "./then": "./src/then.ts",
-    "./plugin": "./src/plugin.ts"
+    "./then": "./src/then.ts"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
     "typescript": "^7.0.2"
   }
 }

@@ -1,7 +1,7 @@
 // akhook: rules for coding agents' hooks. A config default-exports
 // defineConfig([...rules]); `when` comes from akhook/when, `then` from
-// akhook/then, plugins from akhook/plugin. The contract's types are
-// generated from Rust and exported here as they are.
+// akhook/then. The contract's types are generated from Rust and exported
+// here as they are.
 
 import "./runtime.ts"
 

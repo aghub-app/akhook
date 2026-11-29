@@ -1,6 +1,6 @@
 // The runtime's side, reached through globalThis.__akhook: a config's rules
 // as data, and calls into what stayed in JS (`then` functions, matchers).
-// Internal: users import akhook, akhook/when, akhook/then, akhook/plugin.
+// Internal: users import akhook, akhook/when and akhook/then.
 
 import type { JsonValue } from "../generated/serde_json/JsonValue"
 import type { Ctx, Rule, Store } from "./index.ts"

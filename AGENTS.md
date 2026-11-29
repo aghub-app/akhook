@@ -13,7 +13,7 @@ examples/            configs with hook calls and the output they get; also
 packages/akhook/     the npm package, in TS (Xmas.JS runs it as is):
                      generated/ holds the contract's types, generated from
                      Rust; src/ wraps and exports them: akhook (defineConfig,
-                     the types), akhook/when, akhook/then, akhook/plugin;
+                     the types), akhook/when, akhook/then;
                      src/runtime.ts is the internal side the runtime calls
 crates/
   akhook-cond        condition solver over JSON; knows no events, no tests
