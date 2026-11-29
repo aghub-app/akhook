@@ -48,11 +48,6 @@ pub struct Job {
     pub run: Map<String, Value>,
 }
 
-/// How many realms a host keeps: one per core, four at most.
-fn realms() -> usize {
-    std::thread::available_parallelism().map_or(1, |n| n.get().min(4))
-}
-
 /// Where what a session's background functions returned waits for its next
 /// event that takes context.
 fn waiting(session: &str) -> String {
@@ -60,13 +55,19 @@ fn waiting(session: &str) -> String {
 }
 
 impl<A: Agent> Host<A> {
-    /// A host for the config, keeping state in `store`.
-    pub fn load(agent: A, config: &Path, store: Arc<dyn Store>) -> Result<Self, String> {
+    /// A host for the config, keeping state in `store` and running JS in
+    /// `realms` realms: as many calls are in JS at once.
+    pub fn load(
+        agent: A,
+        config: &Path,
+        store: Arc<dyn Store>,
+        realms: usize,
+    ) -> Result<Self, String> {
         let calls = Arc::new(Calls::new(store));
         let serving = calls.clone();
         let (js, loaded) = Pool::load(
             config,
-            realms(),
+            realms,
             Arc::new(move |op, args| serving.serve(op, args)),
         )?;
         let matchers = loaded

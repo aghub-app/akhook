@@ -16,7 +16,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use akhook_cli::{agents::agent, hook::find, store::Sqlite};
+use akhook_cli::{
+    agents::agent,
+    hook::{REALMS, find},
+    store::Sqlite,
+};
 use akhook_core::RuleSet;
 use akhook_host::Host;
 use akhook_js::Pool;
@@ -43,7 +47,6 @@ fn main() -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     let scratch = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli-bench");
     let _ = fs::remove_dir_all(&scratch);
-    let realms = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
     let stdin = |case: &str| -> Result<String, String> {
         let text =
             fs::read_to_string(example.join("cases").join(case)).map_err(|e| e.to_string())?;
@@ -55,7 +58,7 @@ fn main() -> Result<(), String> {
     let miss = stdin("14-bash-plain.json")?;
     let hit = stdin("01-bash-cat.json")?;
 
-    println!("median of {ROUNDS}, ms; {realms} realms a host\n");
+    println!("median of {ROUNDS}, ms; {REALMS} realm a host\n");
     println!("| step | example (41 rules, JS) | fixed (37 rules) |");
     println!("|---|---|---|");
     let both = |name: &str, f: &dyn Fn(&Path) -> Result<Duration, String>| -> Result<(), String> {
@@ -102,16 +105,12 @@ fn main() -> Result<(), String> {
         timed(&|| Sqlite::open(&db).map(drop))
     })?;
     let no_host = || -> Arc<akhook_js::HostFn> { Arc::new(|_, _| Err("no host".into())) };
-    both("load the config into one realm", &|config| {
-        timed(&|| Pool::load(config, 1, no_host()).map(drop))
+    both("load the config into a realm", &|config| {
+        timed(&|| Pool::load(config, REALMS, no_host()).map(drop))
     })?;
     both("of which a realm and akhook, with no rules", &|_| {
         timed(&|| Pool::load(&empty, 1, no_host()).map(drop))
     })?;
-    both(
-        &format!("load it into {realms} realms, as a host does"),
-        &|config| timed(&|| Pool::load(config, realms, no_host()).map(drop)),
-    )?;
     both("compile the rules", &|config| {
         let (_js, loaded) = Pool::load(config, 1, no_host())?;
         let matchers = loaded
@@ -125,7 +124,12 @@ fn main() -> Result<(), String> {
         Ok(start.elapsed())
     })?;
     let host = |config: &Path| -> Result<Host<_>, String> {
-        Host::load(agent("claude-code")?, config, Arc::new(Sqlite::open(&db)?))
+        Host::load(
+            agent("claude-code")?,
+            config,
+            Arc::new(Sqlite::open(&db)?),
+            REALMS,
+        )
     };
     both("Host::load, all of the above", &|config| {
         timed(&|| host(config).map(drop))
