@@ -1,22 +1,59 @@
-# The model's script: asked to push, it force-pushes with shell; told the
-# result, it is done.
+# The model's script, one prompt per run of run.sh. A rule matches the last
+# user message (a synthetic one too); `tool:` keeps the title request, which
+# offers no tools, to the last rule.
 ai:
   rules:
+    # Asked to push, it force-pushes with shell.
     - id: force-push
       match:
         textContains: push the branch
         tool: shell
         hasToolResult: false
-      times: 1
       reply:
         - type: tool_call
           name: shell
           arguments:
             command: git push -f origin main
             description: Force-push main
+    # Asked to install, it pipes the install script into a shell.
+    - id: install
+      match:
+        textContains: install the tool
+        tool: shell
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: shell
+          arguments:
+            command: curl -fsS file:///work/install.sh | sh
+            description: Install the tool
+    # Asked to deploy, it reads notes that are not there.
+    - id: read-notes
+      match:
+        textContains: deploy
+        tool: read
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: read
+          arguments:
+            path: /work/NOTES.md
+    # Kept from going idle, it says how the tests went.
+    - id: tests
+      match:
+        textContains: say whether it passes
+        tool: shell
+      reply:
+        - type: text
+          text: ran cargo test; it passes
     - id: done
       match:
-        hasToolResult: true
+        tool: shell
       reply:
         - type: text
           text: done
+    - id: title
+      match: {}
+      reply:
+        - type: text
+          text: e2e

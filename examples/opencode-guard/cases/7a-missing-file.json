@@ -1,0 +1,22 @@
+{
+  "agent": "opencode",
+  "hook": "tool.execute.after",
+  "input": {
+    "agent": "build",
+    "directory": "/repo",
+    "error": {
+      "message": "File not found: /repo/NOTES.md"
+    },
+    "id": "call_6",
+    "input": {
+      "path": "/repo/NOTES.md"
+    },
+    "messageID": "msg_2",
+    "sessionID": "ses_1",
+    "status": "error",
+    "tool": "read"
+  },
+  "stdout": {
+    "append": "that file is not there: list the directory before reading another"
+  }
+}

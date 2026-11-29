@@ -40,6 +40,16 @@ sent() {
   fi
 }
 
+# Passes when no call the model got holds the text.
+not_sent() {
+  if curl -sf "$MODEL/_ai/calls" | grep -qF "$1"; then
+    echo "fail: the model got \"$1\"" >&2
+    exit 1
+  else
+    echo "ok: the model never got \"$1\""
+  fi
+}
+
 # Passes when the remote's main is still the first commit: the push never ran.
 not_pushed() {
   if [ "$(git -C /tmp/remote.git log --format=%s main)" = init ]; then

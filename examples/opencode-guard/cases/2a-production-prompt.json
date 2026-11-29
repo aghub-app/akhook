@@ -1,0 +1,17 @@
+{
+  "agent": "opencode",
+  "hook": "session.prompt",
+  "input": {
+    "agent": "build",
+    "directory": "/repo",
+    "messageID": "msg_9",
+    "prompt": {
+      "files": [],
+      "text": "Clean up the production database"
+    },
+    "sessionID": "ses_1"
+  },
+  "stdout": {
+    "deny": "akhook [no-production]: the production database is off limits to agents"
+  }
+}
