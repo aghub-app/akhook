@@ -21,3 +21,10 @@ libsqlite3-sys = { version = "0.35", features = ["bundled"] }
 serde_json = "1"
 
 [dev-dependencies]
+akhook-core = { path = "../akhook-core" }
+akhook-js = { path = "../akhook-js" }
+akhook-std = { path = "../akhook-std" }
+
+[[bench]]
+name = "cli"
+harness = false
