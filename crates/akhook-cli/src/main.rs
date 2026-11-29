@@ -1,4 +1,5 @@
 //! akhook <agent> hook <name> [--config <file>]   answer one hook call (stdin → stdout)
+//! akhook background <agent> --config <file>      run a background function (a job on stdin)
 
 use std::{path::PathBuf, process::ExitCode};
 
@@ -19,6 +20,9 @@ fn main() -> ExitCode {
                 _ => Err(USAGE.to_owned()),
             };
             config.and_then(|config| akhook_cli::hook::hook(agent, name, config))
+        }
+        ["background", agent, "--config", path] => {
+            akhook_cli::background::run(agent, &PathBuf::from(path)).map(|()| 0)
         }
         _ => Err(USAGE.to_owned()),
     };

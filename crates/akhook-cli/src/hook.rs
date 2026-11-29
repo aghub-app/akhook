@@ -40,8 +40,8 @@ pub fn hook(name: &str, hook: &str, config: Option<PathBuf>) -> Result<i32, Stri
         .write_all(answered.output.stdout.as_bytes())
         .and_then(|()| stdout.flush())
         .map_err(|e| e.to_string())?;
-    for job in answered.background {
-        host.background(job)?;
+    for job in &answered.background {
+        crate::background::start(name, &config, job)?;
     }
     Ok(answered.output.exit_code)
 }

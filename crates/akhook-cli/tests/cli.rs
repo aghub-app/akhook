@@ -115,3 +115,46 @@ fn finds_the_config_from_the_events_cwd() {
     let got: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(got, case["stdout"]);
 }
+
+#[test]
+fn background_functions_run_after_the_call_has_exited() {
+    use akhook_host::Store;
+
+    let dir = examples().join("background").canonicalize().unwrap();
+    let state = state("background");
+    let config = dir.join("akhook.config.js");
+    let case = |name: &str| -> Value {
+        serde_json::from_str(&fs::read_to_string(dir.join("cases").join(name)).unwrap()).unwrap()
+    };
+    let install = case("1-install.json");
+    let start = std::time::Instant::now();
+    let got = call(
+        &state,
+        "claude-code",
+        "PostToolUse",
+        &config,
+        &install["input"].to_string(),
+    );
+    assert_eq!(got, Value::Null);
+    // The audit takes 200ms; the call did not wait for it.
+    assert!(start.elapsed().as_millis() < 2000);
+    let store = akhook_cli::store::Sqlite::open(&state.join("akhook/state.db")).unwrap();
+    let waited = std::time::Instant::now();
+    while store.get("akhook:background:s-1").unwrap().is_none() {
+        assert!(
+            waited.elapsed().as_secs() < 20,
+            "the background function never finished: {}",
+            fs::read_to_string(state.join("akhook/background.log")).unwrap_or_default()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let next = case("2-next-call.json");
+    let got = call(
+        &state,
+        "claude-code",
+        "PreToolUse",
+        &config,
+        &next["input"].to_string(),
+    );
+    assert_eq!(got, next["stdout"]);
+}

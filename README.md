@@ -99,6 +99,9 @@ call's input on stdin; the answer is on stdout. Each call is a process of
 its own: it finds the nearest `akhook.config.ts` or `akhook.config.js` from
 the event's cwd up (or `--config <file>`), answers, and exits. State lives
 in SQLite at `$XDG_STATE_HOME/akhook/state.db`, so it outlives each call.
+A background function runs in a process of its own the call starts and does
+not wait for; what it returns reaches the model with the session's next
+event.
 
 ```sh
 akhook claude-code hook PreToolUse < input.json
