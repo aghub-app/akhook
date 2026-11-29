@@ -1,0 +1,26 @@
+{
+  "agent": "codex",
+  "hook": "PermissionRequest",
+  "input": {
+    "cwd": "/repo",
+    "hook_event_name": "PermissionRequest",
+    "model": "gpt-5.5-codex",
+    "permission_mode": "default",
+    "session_id": "thr_1",
+    "tool_input": {
+      "command": "cargo test --workspace",
+      "description": "run the tests outside the sandbox"
+    },
+    "tool_name": "Bash",
+    "transcript_path": "/tmp/rollout.jsonl",
+    "turn_id": "turn_1"
+  },
+  "stdout": {
+    "hookSpecificOutput": {
+      "decision": {
+        "behavior": "allow"
+      },
+      "hookEventName": "PermissionRequest"
+    }
+  }
+}

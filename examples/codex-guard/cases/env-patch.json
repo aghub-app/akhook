@@ -1,0 +1,25 @@
+{
+  "agent": "codex",
+  "hook": "PreToolUse",
+  "input": {
+    "cwd": "/repo",
+    "hook_event_name": "PreToolUse",
+    "model": "gpt-5.5-codex",
+    "permission_mode": "default",
+    "session_id": "thr_1",
+    "tool_input": {
+      "command": "*** Begin Patch\n*** Update File: README.md\n@@\n+Set KEY in app/.env.local\n*** Add File: app/.env.local\n+KEY=1\n*** End Patch\n"
+    },
+    "tool_name": "apply_patch",
+    "tool_use_id": "call_2",
+    "transcript_path": "/tmp/rollout.jsonl",
+    "turn_id": "turn_1"
+  },
+  "stdout": {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "permissionDecision": "deny",
+      "permissionDecisionReason": "akhook [no-env-writes]: env files hold secrets; edit them by hand"
+    }
+  }
+}

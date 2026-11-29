@@ -1,0 +1,20 @@
+{
+  "agent": "codex",
+  "hook": "UserPromptSubmit",
+  "input": {
+    "cwd": "/repo",
+    "hook_event_name": "UserPromptSubmit",
+    "model": "gpt-5.5-codex",
+    "permission_mode": "default",
+    "prompt": "Deploy the new build to staging",
+    "session_id": "thr_1",
+    "transcript_path": "/tmp/rollout.jsonl",
+    "turn_id": "turn_1"
+  },
+  "stdout": {
+    "hookSpecificOutput": {
+      "additionalContext": "deploys follow the release checklist in docs/release.md",
+      "hookEventName": "UserPromptSubmit"
+    }
+  }
+}
