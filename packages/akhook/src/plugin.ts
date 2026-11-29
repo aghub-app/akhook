@@ -12,11 +12,13 @@ import { homedir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { allow, ask, context, deny, replace } from "./then.js"
-import { regex } from "./when.js"
+import type { Event, Rule } from "./index.ts"
+import { allow, ask, context, deny, replace } from "./then.ts"
+import type { Outcome } from "./then.ts"
+import { regex } from "./when.ts"
 
 /// Claude Code's hooks, by the moment they are.
-const MOMENTS = {
+const MOMENTS: Record<string, Rule["on"]> = {
   PreToolUse: "tool.before",
   PostToolUse: "tool.after",
   PostToolUseFailure: "tool.after",
@@ -38,13 +40,15 @@ const PLAIN = new Set(["UserPromptSubmit", "SessionStart", "SubagentStart"])
 
 /// { dir } (a path or a file: URL, e.g. new URL("./p", import.meta.url)),
 /// or { git, rev, path? } with rev a full commit SHA.
-export async function plugin(source) {
-  const root = source.git ? fetch(source) : path(source.dir)
+export type Source = { dir: string | URL } | { git: string; rev: string; path?: string }
+
+export async function plugin(source: Source): Promise<Rule[]> {
+  const root = "git" in source ? fetch(source) : path(source.dir)
   const manifest = read(join(root, ".claude-plugin", "plugin.json")) ?? {}
   const name = manifest.name ?? basename(root)
   const { hooks = {} } = read(join(root, typeof manifest.hooks === "string" ? manifest.hooks : "hooks/hooks.json")) ?? {}
-  const rules = []
-  for (const [hook, groups] of Object.entries(hooks)) {
+  const rules: Rule[] = []
+  for (const [hook, groups] of Object.entries(hooks as Record<string, Group[]>)) {
     const on = MOMENTS[hook]
     if (!on) {
       console.warn(`akhook: plugin ${name}: ${hook} hooks are not supported`)
@@ -67,7 +71,11 @@ export async function plugin(source) {
   return rules
 }
 
-async function run({ name, root, hook, command, timeout = 60, event }) {
+type Group = { matcher?: string; hooks?: { type: string; command: string; timeout?: number }[] }
+
+type Run = { name: string; root: string; hook: string; command: string; timeout?: number; event: Event }
+
+async function run({ name, root, hook, command, timeout = 60, event }: Run): Promise<Outcome[] | Outcome | undefined> {
   if (!fires(hook, event)) return
   const { code, stdout, stderr } = await sh(command.replaceAll("${CLAUDE_PLUGIN_ROOT}", root), {
     cwd: event.cwd,
@@ -75,7 +83,7 @@ async function run({ name, root, hook, command, timeout = 60, event }) {
     env: { ...process.env, CLAUDE_PLUGIN_ROOT: root, CLAUDE_PROJECT_DIR: event.cwd },
     timeout: timeout * 1000,
   })
-  const why = (text) => `${name}: ${text}`
+  const why = (text: string) => `${name}: ${text}`
   if (code === 2) return BLOCKS.has(hook) ? deny(why(stderr.trim() || "blocked")) : undefined
   if (code !== 0) return
   let out
@@ -86,7 +94,7 @@ async function run({ name, root, hook, command, timeout = 60, event }) {
   }
   if (!out || typeof out !== "object") return
   const specific = out.hookSpecificOutput ?? {}
-  const outcomes = []
+  const outcomes: Outcome[] = []
   if (out.decision === "block") outcomes.push(deny(why(out.reason ?? "blocked")))
   if (out.decision === "approve" || specific.permissionDecision === "allow") outcomes.push(allow())
   if (specific.permissionDecision === "ask") outcomes.push(ask(why(specific.permissionDecisionReason ?? "asks")))
@@ -99,7 +107,9 @@ async function run({ name, root, hook, command, timeout = 60, event }) {
 
 /// Runs a command through sh with `input` on its stdin: { code, stdout,
 /// stderr }, `code` null when it was killed for running past `timeout` ms.
-function sh(command, { cwd, input, env, timeout }) {
+type Sh = { cwd: string; input: string; env: Record<string, string | undefined>; timeout: number }
+
+function sh(command: string, { cwd, input, env, timeout }: Sh): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn("sh", ["-c", command], { cwd, env })
     let stdout = ""
@@ -127,7 +137,7 @@ function sh(command, { cwd, input, env, timeout }) {
 
 /// Whether Claude Code would fire the hook on the event: the moments some
 /// hooks share are told apart by subagent and by failure.
-function fires(hook, { scope, tool }) {
+function fires(hook: string, { scope, tool }: Event): boolean {
   switch (hook) {
     case "Stop":
     case "SessionStart":
@@ -145,7 +155,7 @@ function fires(hook, { scope, tool }) {
 }
 
 /// The event as Claude Code gives it to a hook.
-function input(hook, { cwd, scope, tool, turn }) {
+function input(hook: string, { cwd, scope, tool, turn }: Event) {
   return {
     hook_event_name: hook,
     session_id: scope.session,
@@ -168,7 +178,7 @@ function input(hook, { cwd, scope, tool, turn }) {
 
 /// A plugin from git, cloned once per commit under $XDG_CACHE_HOME (or
 /// ~/.cache)/akhook/plugins.
-function fetch({ git, rev, path: inside = "" }) {
+function fetch({ git, rev, path: inside = "" }: { git: string; rev: string; path?: string }): string {
   if (!/^[0-9a-f]{40}$/.test(rev ?? "")) throw new Error(`plugin ${git}: rev must be a full commit SHA`)
   const dir = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "akhook", "plugins", rev)
   if (!existsSync(dir)) {
@@ -187,13 +197,13 @@ function fetch({ git, rev, path: inside = "" }) {
   return join(dir, inside)
 }
 
-const path = (dir) => resolve(dir instanceof URL || String(dir).startsWith("file:") ? fileURLToPath(dir) : String(dir))
+const path = (dir: string | URL) => resolve(dir instanceof URL || String(dir).startsWith("file:") ? fileURLToPath(dir) : String(dir))
 
-const read = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined)
+const read = (file: string): any => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined)
 
 /// A name-based UUID (version 5, RFC 4122's URL namespace): the same plugin
 /// gets the same ids every time it is loaded.
-function uuid5(name) {
+function uuid5(name: string): string {
   const namespace = Buffer.from("6ba7b8119dad11d180b400c04fd430c8", "hex")
   const hash = createHash("sha1").update(Buffer.concat([namespace, Buffer.from(name)])).digest()
   hash[6] = (hash[6] & 0x0f) | 0x50

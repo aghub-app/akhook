@@ -10,10 +10,11 @@ Concepts are in [docs/SPEC.md](docs/SPEC.md); read it first.
 docs/                SPEC.md (concepts) and one doc per concept
 examples/            configs with hook calls and the output they get; also
                      the host's test fixtures
-packages/akhook/     the npm package: akhook (defineConfig), akhook/when
-                     (conditions, tests), akhook/then (outcomes),
-                     akhook/plugin; src/runtime.js is the internal side the
-                     runtime calls
+packages/akhook/     the npm package, in TS (Xmas.JS runs it as is):
+                     generated/ holds the contract's types, generated from
+                     Rust; src/ wraps and exports them: akhook (defineConfig,
+                     the types), akhook/when, akhook/then, akhook/plugin;
+                     src/runtime.ts is the internal side the runtime calls
 crates/
   akhook-cond        condition solver over JSON; knows no events, no tests
   akhook-shell       shell scripts as the commands they run
@@ -78,6 +79,7 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo build --workspace --exclude akhook-js --exclude akhook-host --target wasm32-unknown-unknown
+(cd packages/akhook && npm ci && npx tsc -p .)
 ```
 
 Run an example's cases (in name order, through one host; `--update` writes

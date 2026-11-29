@@ -4,9 +4,13 @@
   "description": "Rules for coding agents' hooks",
   "type": "module",
   "exports": {
-    ".": "./src/index.js",
-    "./when": "./src/when.js",
-    "./then": "./src/then.js",
-    "./plugin": "./src/plugin.js"
+    ".": "./src/index.ts",
+    "./when": "./src/when.ts",
+    "./then": "./src/then.ts",
+    "./plugin": "./src/plugin.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
   }
 }

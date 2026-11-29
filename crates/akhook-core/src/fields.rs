@@ -1,55 +1,95 @@
 use akhook_cond::{Field, Fields, Path, Type};
-use akhook_schema::{FileAction, ToolKind};
 use serde::Serialize;
 use serde_json::Value;
 
-/// The fields of an event that conditions read, by the names rules use.
+/// What a field holds: the type conditions check tests against, and its TS
+/// type for the npm package.
+#[derive(Clone, Copy)]
+enum Holds {
+    Text,
+    Bool,
+    /// Any JSON; paths into it are fields too (`tool.input.to`).
+    Json,
+    ToolKind,
+    FileAction,
+}
+
+use Holds::*;
+
+/// The fields of an event that conditions read: the name rules use, where it
+/// is in the event, and what it holds.
+const FIELDS: &[(&str, &str, Holds)] = &[
+    ("agent", "agent", Text),
+    ("cwd", "cwd", Text),
+    ("scope.session", "scope.session", Text),
+    ("scope.turn", "scope.turn", Text),
+    ("scope.subagent.id", "scope.subagent.id", Text),
+    ("scope.subagent.type", "scope.subagent.type", Text),
+    ("tool.id", "tool.id", Text),
+    ("tool.name", "tool.name", Text),
+    ("tool.kind", "tool.kind", ToolKind),
+    ("tool.input", "tool.input", Json),
+    ("tool.output", "tool.output", Json),
+    ("tool.error", "tool.error", Text),
+    ("file.path", "tool.files[].path", Text),
+    ("file.action", "tool.files[].action", FileAction),
+    ("file.added", "tool.files[].added", Text),
+    ("command", "tool.command", Text),
+    ("turn.prompt", "turn.prompt", Text),
+    ("turn.message", "turn.message", Text),
+    ("turn.continued", "turn.continued", Bool),
+];
+
+impl Holds {
+    fn ty(self) -> Type {
+        match self {
+            Text => Type::String,
+            Bool => Type::Bool,
+            Json => Type::Any,
+            ToolKind => choice(&akhook_schema::ToolKind::ALL),
+            FileAction => choice(&akhook_schema::FileAction::ALL),
+        }
+    }
+
+    #[cfg(test)]
+    fn ts(self) -> &'static str {
+        match self {
+            Text => "string",
+            Bool => "boolean",
+            Json => "JsonValue",
+            ToolKind => "ToolKind",
+            FileAction => "FileAction",
+        }
+    }
+}
+
+/// The event's fields, by the names rules use.
 pub struct EventFields;
 
 impl Fields for EventFields {
     fn field(&self, name: &str) -> Option<Field> {
-        let field = |path: &str, ty: Type| {
-            Some(Field {
+        if let Some(&(_, path, holds)) = FIELDS.iter().find(|(n, ..)| *n == name) {
+            return Some(Field {
                 path: Path::parse(path),
-                ty,
-            })
-        };
-        let json = |root: &str, rest: &str| {
-            if rest.split('.').any(str::is_empty) {
-                return None;
-            }
-            let path = rest
-                .split('.')
-                .fold(Path::parse(root), |path, key| path.key(key));
-            Some(Field {
-                path,
-                ty: Type::Any,
-            })
-        };
-        match name {
-            "agent" | "cwd" | "scope.session" | "scope.turn" | "scope.subagent.id" => {
-                field(name, Type::String)
-            }
-            "scope.subagent.type" => field("scope.subagent.type", Type::String),
-            "tool.id" | "tool.name" | "tool.error" => field(name, Type::String),
-            "tool.kind" => field("tool.kind", choice(&ToolKind::ALL)),
-            "tool.input" | "tool.output" => field(name, Type::Any),
-            "file.path" => field("tool.files[].path", Type::String),
-            "file.action" => field("tool.files[].action", choice(&FileAction::ALL)),
-            "file.added" => field("tool.files[].added", Type::String),
-            "command" => field("tool.command", Type::String),
-            "turn.prompt" | "turn.message" => field(name, Type::String),
-            "turn.continued" => field("turn.continued", Type::Bool),
-            _ => {
-                if let Some(rest) = name.strip_prefix("tool.input.") {
-                    json("tool.input", rest)
-                } else if let Some(rest) = name.strip_prefix("tool.output.") {
-                    json("tool.output", rest)
-                } else {
-                    None
-                }
-            }
+                ty: holds.ty(),
+            });
         }
+        // A path into a JSON field.
+        FIELDS
+            .iter()
+            .filter(|(.., holds)| matches!(holds, Json))
+            .find_map(|(field, path, _)| {
+                let rest = name.strip_prefix(field)?.strip_prefix('.')?;
+                if rest.split('.').any(str::is_empty) {
+                    return None;
+                }
+                Some(Field {
+                    path: rest
+                        .split('.')
+                        .fold(Path::parse(path), |path, key| path.key(key)),
+                    ty: Type::Any,
+                })
+            })
     }
 }
 
@@ -62,6 +102,32 @@ pub fn element(path: &[String]) -> &str {
     }
 }
 
+/// The fields as TS types for the npm package: each name with what it
+/// holds, and the JSON ones.
+#[cfg(test)]
+fn typescript() -> String {
+    let fields: String = FIELDS
+        .iter()
+        .map(|(name, _, holds)| format!("  {name:?}: {},\n", holds.ts()))
+        .collect();
+    let json: Vec<String> = FIELDS
+        .iter()
+        .filter(|(.., holds)| matches!(holds, Json))
+        .map(|(name, ..)| format!("{name:?}"))
+        .collect();
+    format!(
+        "// This file was generated by akhook-core (EventFields). Do not edit this file manually.\n\
+         import type {{ FileAction }} from \"./FileAction\";\n\
+         import type {{ ToolKind }} from \"./ToolKind\";\n\
+         import type {{ JsonValue }} from \"./serde_json/JsonValue\";\n\n\
+         /**\n * The fields of an event that conditions read, by name, with what each holds.\n */\n\
+         export type Fields = {{\n{fields}}};\n\n\
+         /**\n * The fields that hold any JSON: paths into them are fields too.\n */\n\
+         export type JsonFields = {};\n",
+        json.join(" | ")
+    )
+}
+
 /// An enum's values as rules write them.
 fn choice<T: Serialize>(all: &[T]) -> Type {
     Type::Choice(
@@ -72,4 +138,20 @@ fn choice<T: Serialize>(all: &[T]) -> Type {
             })
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    /// Writes the fields' TS types where ts-rs writes the contract's.
+    #[test]
+    fn export_fields() {
+        let Ok(dir) = std::env::var("TS_RS_EXPORT_DIR") else {
+            return;
+        };
+        std::fs::write(
+            std::path::Path::new(&dir).join("Fields.ts"),
+            super::typescript(),
+        )
+        .unwrap();
+    }
 }
