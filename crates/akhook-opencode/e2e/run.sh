@@ -71,5 +71,9 @@ else
   exit 1
 fi
 
-# turn.after deny: the session goes on with the reason, once.
-sent "akhook [tests-before-idle]: run \`cargo test\` and say whether it passes"
+# turn.after deny, on the agent's last message (turn.message): each run's
+# "done" keeps the session going with the reason; so does the first run's
+# "one test fails", though the session went on before; "the tests pass"
+# lets every run end.
+sent "akhook [tests-before-idle]: run \`cargo test\` and say whether the tests pass"
+sent "ran cargo test; one test fails"

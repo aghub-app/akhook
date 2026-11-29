@@ -163,10 +163,26 @@ export default {
       for (const text of answer.context ?? []) event.system.push({ type: "text", text })
     })
 
+    // The agent's last message: the text of the session's last assistant
+    // message (`session.context` lists them oldest first).
+    const lastMessage = async (sessionID) => {
+      const messages = await ctx.session.context({ sessionID })
+      const last = messages.findLast((message) => message.type === "assistant")
+      const text = last?.content
+        .filter((part) => part.type === "text")
+        .map((part) => part.text)
+        .join("")
+      return text || undefined
+    }
+
     // turn.after. On a deny the session goes on, with the reason as a
     // synthetic message.
     await ctx.session.hook("experimental.idle", async (event) => {
+      const message = await lastMessage(event.sessionID).catch((error) => {
+        console.error(`akhook: ${error.message}`)
+      })
       const answer = await quiet("session.experimental.idle", event.sessionID, {
+        message,
         continued: continued.has(event.sessionID),
       })
       continued.delete(event.sessionID)

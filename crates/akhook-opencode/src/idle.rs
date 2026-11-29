@@ -15,6 +15,7 @@ impl Hook for Idle {
     fn event(&self) -> Result<Event, String> {
         let mut event = self.session.event(Moment::TurnAfter);
         event.turn = Some(Turn {
+            message: self.message.clone(),
             continued: self.continued,
             ..Turn::default()
         });

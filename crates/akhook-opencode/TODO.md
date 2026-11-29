@@ -17,12 +17,6 @@ an approval runs it. That the user sees the reason as the prompt's message
 (`permission.evaluate` setting `message`) is only seen in an interactive
 client, and is not tried.
 
-## The agent's last message on `turn.after`
-
-`experimental.idle` carries no message, so `turn.message` is never set. The
-plugin could read the session's last assistant message
-(`ctx.session.context`) before forwarding.
-
 ## Context in the system prompt
 
 Context is added at the end of the system prompt on every request. That

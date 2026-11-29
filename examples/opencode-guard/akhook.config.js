@@ -3,7 +3,7 @@
 // also the config of OpenCode's end-to-end test (crates/akhook-opencode/e2e).
 import { defineConfig } from "akhook"
 import { allow, ask, context, deny } from "akhook/then"
-import { all, argv, eq, glob, oneOf, regex } from "akhook/when"
+import { all, argv, eq, glob, not, oneOf, regex } from "akhook/when"
 
 export default defineConfig([
   {
@@ -67,7 +67,7 @@ export default defineConfig([
   {
     id: "tests-before-idle",
     on: "turn.after",
-    when: ({ turn }) => eq(turn.continued, false),
-    then: deny("run `cargo test` and say whether it passes"),
+    when: ({ turn }) => not(regex(turn.message, /\btests pass\b/i)),
+    then: deny("run `cargo test` and say whether the tests pass"),
   },
 ])

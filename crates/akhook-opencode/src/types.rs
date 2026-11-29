@@ -4,8 +4,8 @@
 //! OpenCode has no command hooks. The plugin (`plugin/akhook.js`) hands
 //! akhook each plugin hook's event, as OpenCode passes it, with what the
 //! event leaves implicit: the plugin's `directory`, the session's
-//! `parentID`, and for the idle hook whether the plugin kept the session
-//! going before.
+//! `parentID`, and for the idle hook the agent's last message and whether
+//! the plugin kept the session going before.
 
 use akhook_agent::Output;
 use akhook_schema::{Answer, Decision, Event, Moment, Scope, Subagent};
@@ -108,6 +108,10 @@ pub struct Compaction(pub Session);
 pub struct Idle {
     #[serde(flatten)]
     pub session: Session,
+    /// The agent's last message: the text of the session's last assistant
+    /// message, which the plugin reads before forwarding.
+    #[serde(default)]
+    pub message: Option<String>,
     /// The session goes on because the plugin kept it from going idle
     /// before.
     #[serde(default)]
