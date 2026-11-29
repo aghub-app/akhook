@@ -1,0 +1,13 @@
+{
+  "agent": "opencode",
+  "hook": "session.experimental.idle",
+  "input": {
+    "agent": "build",
+    "continued": false,
+    "directory": "/repo",
+    "sessionID": "ses_1"
+  },
+  "stdout": {
+    "continue": "akhook [tests-before-idle]: run `cargo test` and say whether it passes"
+  }
+}

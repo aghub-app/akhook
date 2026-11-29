@@ -1,0 +1,14 @@
+{
+  "agent": "opencode",
+  "hook": "session.compaction",
+  "input": {
+    "agent": "build",
+    "directory": "/repo",
+    "sessionID": "ses_1"
+  },
+  "stdout": {
+    "context": [
+      "keep the open items of the current plan in the summary"
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "agent": "opencode",
+  "hook": "tool.execute.before",
+  "input": {
+    "agent": "build",
+    "codemode": false,
+    "directory": "/repo",
+    "id": "call_2",
+    "input": {
+      "patchText": "*** Begin Patch\n*** Update File: src/main.rs\n@@\n-old\n+new\n*** Add File: app/.env.local\n+KEY=1\n*** End Patch\n"
+    },
+    "messageID": "msg_2",
+    "sessionID": "ses_1",
+    "tool": "patch"
+  },
+  "stdout": {
+    "deny": "akhook [no-env-writes]: env files hold secrets; edit them by hand"
+  }
+}
