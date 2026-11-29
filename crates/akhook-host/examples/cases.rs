@@ -1,6 +1,10 @@
-//! Runs an example's cases in name order through one host (per agent) and
-//! prints each output; with `--update`, writes them into the cases as what they should
-//! get: `cargo run -p akhook-host --example cases -- examples/state [--update]`
+//! Runs an example's cases in name order through one host per agent and
+//! prints each output; with `--update`, writes them into the cases as what
+//! they should get:
+//! `cargo run -p akhook-host --example cases -- examples/state [--update]`
+//!
+//! A case's `"agent"` names the adapter it is for; Claude Code's when it
+//! names none.
 
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
@@ -8,15 +12,17 @@ use akhook_agent::Agent;
 use akhook_claude_code::ClaudeCode;
 use akhook_codex::Codex;
 use akhook_host::Host;
+use akhook_opencode::OpenCode;
 use serde_json::Value;
 
-/// The adapter a case's `agent` names (Claude Code's when it names none).
+/// The adapter a case's `"agent"` names; Claude Code's when it names none.
 fn agent(name: &str) -> Result<Box<dyn Agent>, String> {
-    match name {
-        "claude-code" => Ok(Box::new(ClaudeCode)),
-        "codex" => Ok(Box::new(Codex)),
-        _ => Err(format!("no adapter for {name}")),
-    }
+    Ok(match name {
+        "claude-code" => Box::new(ClaudeCode),
+        "codex" => Box::new(Codex),
+        "opencode" => Box::new(OpenCode),
+        other => return Err(format!("no adapter {other:?}")),
+    })
 }
 
 fn main() -> Result<(), String> {

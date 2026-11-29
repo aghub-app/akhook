@@ -7,14 +7,16 @@ use akhook_agent::Agent;
 use akhook_claude_code::ClaudeCode;
 use akhook_codex::Codex;
 use akhook_host::Host;
+use akhook_opencode::OpenCode;
 use serde_json::Value;
 
-/// The adapter a case's `agent` names (Claude Code's when it names none).
+/// The adapter a case's `"agent"` names; Claude Code's when it names none.
 fn agent(name: &str) -> Box<dyn Agent> {
     match name {
         "claude-code" => Box::new(ClaudeCode),
         "codex" => Box::new(Codex),
-        _ => panic!("no adapter for {name}"),
+        "opencode" => Box::new(OpenCode),
+        other => panic!("no adapter {other:?}"),
     }
 }
 

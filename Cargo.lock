@@ -126,6 +126,7 @@ dependencies = [
  "akhook-cond",
  "akhook-core",
  "akhook-js",
+ "akhook-opencode",
  "akhook-schema",
  "akhook-std",
  "serde",

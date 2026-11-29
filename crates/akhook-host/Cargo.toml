@@ -17,3 +17,4 @@ serde_json = "1"
 [dev-dependencies]
 akhook-claude-code = { path = "../akhook-claude-code" }
 akhook-codex = { path = "../akhook-codex" }
+akhook-opencode = { path = "../akhook-opencode" }
