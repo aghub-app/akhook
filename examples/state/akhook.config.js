@@ -1,6 +1,8 @@
 // ctx.state: rules keep what they learn. A file is edited only after it was
 // read in the same session, and every turn counts its edits.
-import { context, defineConfig, deny, eq, oneOf } from "akhook"
+import { defineConfig } from "akhook"
+import { context, deny } from "akhook/then"
+import { eq, oneOf } from "akhook/when"
 
 export default defineConfig([
   {

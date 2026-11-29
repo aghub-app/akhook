@@ -4,7 +4,9 @@ import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { argv, defineConfig, deny } from "akhook"
+import { defineConfig } from "akhook"
+import { deny } from "akhook/then"
+import { argv } from "akhook/when"
 
 export default defineConfig([
   {

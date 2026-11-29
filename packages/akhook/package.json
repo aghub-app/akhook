@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.js",
+    "./when": "./src/when.js",
+    "./then": "./src/then.js",
     "./plugin": "./src/plugin.js"
   }
 }

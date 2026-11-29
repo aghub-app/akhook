@@ -1,5 +1,7 @@
 // Outcomes from functions, and a matcher written in JS.
-import { all, ask, context, defineConfig, deny, eq, glob, matcher } from "akhook"
+import { defineConfig } from "akhook"
+import { ask, context, deny } from "akhook/then"
+import { all, eq, glob, matcher } from "akhook/when"
 
 const todo = matcher("todo", (text) => /\bTODO\b/.test(text))
 

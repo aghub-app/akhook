@@ -1,6 +1,7 @@
 // A slow rule: answering takes a third of a second. The host answers calls
 // at once on several realms, so four calls take about as long as one.
-import { context, defineConfig } from "akhook"
+import { defineConfig } from "akhook"
+import { context } from "akhook/then"
 
 export default defineConfig([
   {

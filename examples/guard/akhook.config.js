@@ -1,5 +1,7 @@
 // Fixed outcomes only: these rules never reach JS once loaded.
-import { all, argv, ask, context, defineConfig, deny, glob, oneOf, regex } from "akhook"
+import { defineConfig } from "akhook"
+import { ask, context, deny } from "akhook/then"
+import { all, argv, glob, oneOf, regex } from "akhook/when"
 
 export default defineConfig([
   {
