@@ -4,7 +4,7 @@
   "description": "Rules for coding agents' hooks",
   "type": "module",
   "exports": {
-    ".": "./index.js",
-    "./plugin": "./plugin.js"
+    ".": "./src/index.js",
+    "./plugin": "./src/plugin.js"
   }
 }

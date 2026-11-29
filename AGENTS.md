@@ -10,8 +10,10 @@ Concepts are in [docs/SPEC.md](docs/SPEC.md); read it first.
 docs/                SPEC.md (concepts) and one doc per concept
 examples/            configs with hook calls and the output they get; also
                      the host's test fixtures
-packages/akhook/     the npm package: the DSL and the runtime's entry points
-                     (index.js), and Claude Code plugins as rules (plugin.js)
+packages/akhook/     the npm package, a module per concern under src/: field
+                     references, when (conditions, built-in tests), then
+                     (outcomes), matcher, state, host, runtime (the entry
+                     points the runtime calls), config, plugin
 crates/
   akhook-cond        condition solver over JSON; knows no events, no tests
   akhook-shell       shell scripts as the commands they run

@@ -12,7 +12,8 @@ import { homedir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { allow, ask, context, deny, regex, replace } from "./index.js"
+import { allow, ask, context, deny, replace } from "./then.js"
+import { regex } from "./when.js"
 
 /// Claude Code's hooks, by the moment they are.
 const MOMENTS = {
