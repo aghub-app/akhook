@@ -58,6 +58,9 @@ crates/akhook-<agent>/
   SPEC.md            the hook → moment mapping, and the choices made
   TODO.md            what is known and left open
   tests/             input → event, answer → output, one rule end to end
+  e2e/               the real agent against a scripted model, in Docker:
+                     default.nix (the image), seed.yaml (the model's
+                     script), run.sh (the run and its checks)
 ```
 
 - Map hooks onto the eight moments; don't add moments for one agent.
@@ -89,6 +92,12 @@ cargo test --workspace
 cargo build --workspace --exclude akhook-js --exclude akhook-host --exclude akhook-examples --exclude akhook-cli --target wasm32-unknown-unknown
 (cd packages/akhook && npm ci && npx tsc -p .)
 ```
+
+Run an agent end to end (`nix run .#e2e-claude-code`): nix builds an image
+with akhook, the agent and a project registering akhook, and Docker runs
+it; nothing on this machine is touched. The agent talks to emulate's AI
+service, scripted by the crate's `e2e/seed.yaml`; `nix/e2e.sh` holds what
+the scripts share.
 
 Run an example's cases (in name order, through one host per agent; a case
 is for Claude Code unless it names another `"agent"`; `--update` writes the
