@@ -83,41 +83,92 @@ Proposed, not built here:
 
 ## Bench
 
+Run every bench, release builds, from the repository's root:
+
 ```sh
 nix shell nixpkgs#hyperfine nixpkgs#bun nixpkgs#jq -c nix develop -c examples/omp/bench.sh
 ```
 
-It runs, in release builds:
+| What | Where |
+|---|---|
+| `Host::hook` per call, in process | `crates/akhook-examples/benches/omp.rs` |
+| the steps of an `akhook … hook` process | `crates/akhook-cli/benches/cli.rs` |
+| the whole process, cold and warm (hyperfine) | `bench.sh` |
+| omp's own checks, run by bun | `bench-omp.ts` |
 
-- `crates/akhook-examples/benches/omp.rs`: `Host::hook` per call, in
-  process, on the 21 PreToolUse calls in `cases/` (14 Bash, 7 Edit/Write),
-  round after round. The configs come from `bench.js`: omp's 37 pattern
-  rules fixed (`fixed`, Rust only), with a JS `then` (`then`), and with
-  their regexes in a JS matcher (`matcher`), at 10, 37, 100 and 1000 rules,
-  plus the example itself. Each call is timed on its own with `Instant`
-  (no statistics harness: what's wanted is p50/p99 of a call, not a mean
-  over batches). It also times `RuleSet::answer` alone on the fixed rules.
-- `crates/akhook-cli/benches/cli.rs`: the steps of an `akhook … hook`
-  process, one at a time.
-- hyperfine on `akhook claude-code hook PreToolUse`: cold (a new state
-  database each run) and warm.
-- `bench-omp.ts`: omp's own interceptor and TTSR manager, loaded from its
-  source with bun, on the same calls.
+The calls are the 21 PreToolUse calls in `cases/` (14 Bash, 7 Edit/Write;
+11 are held by a rule). The configs come from `bench.js`: omp's 37 pattern
+rules three ways, and copies of them up to 1000 rules. Each call is timed
+on its own, so the numbers are percentiles of single calls.
 
-On an AMD EPYC 9645 VM (8 threads, 15 GiB, Linux 7.0), the numbers were:
+Results below: AMD EPYC 9645 VM, 8 threads, 15 GiB, Linux 7.0.
 
-| config | rules | p50 µs | p99 µs |
-|---|---|---|---|
-| fixed | 10 / 37 / 100 / 1000 | 5.1 / 8.0 / 15.7 / 336 | 11.8 / 25.2 / 61.0 / 1825 |
-| then | 10 / 37 / 100 / 1000 | 8.8 / 170 / 207 / 718 | 473 / 596 / 659 / 3328 |
-| matcher | 10 / 37 / 100 / 1000 | 1029 / 3247 / 10626 / 346389 | 2731 / 15474 / 36744 / 1513617 |
-| matching alone, fixed | 10 / 37 / 100 / 1000 | 1.8 / 3.4 / 8.5 / 188 | 3.7 / 13.1 / 31.1 / 913 |
-| omp's own checks (bun 1.4.4) | 37 | 1.9 | 9.2 |
+### 1. Per call, in process (µs)
 
-A whole `akhook` process takes 80–105 ms of wall time and about 225 ms of
-CPU time, with the time going almost all to startup. Loading the config
-into Xmas.JS takes about 45 ms per realm, about 40 ms of it before any rule
-(the realm and the akhook package). A host loads 4 realms in parallel
-(51–57 ms). Compiling 37 rules takes 20 ms, most of it Unicode regex
-compilation. Opening SQLite takes 0.15 ms, or 10–24 ms for a new database.
-The call itself takes 0.4 ms (fixed) to 1 ms (the example).
+| rules | fixed: p50 | fixed: p99 | JS `then`: p50 | JS `then`: p99 | JS matcher: p50 | JS matcher: p99 |
+|---|---|---|---|---|---|---|
+| 10 | 5.1 | 11.8 | 8.8 | 473 | 1,029 | 2,731 |
+| 37 | 8.0 | 25.2 | 170 | 596 | 3,247 | 15,474 |
+| 100 | 15.7 | 61.0 | 207 | 659 | 10,626 | 36,744 |
+| 1000 | 336 | 1,825 | 718 | 3,328 | 346,389 | 1,513,617 |
+
+- fixed: `when` and `then` are data; Rust matches and JS never runs.
+- JS `then`: the same `when`, a JS function gives the outcome. It costs
+  only when the rule holds.
+- JS matcher: the regexes run in JS. Every call pays for it.
+
+The example's own config (41 rules, 3 in JS): p50 218 µs, p99 834 µs.
+
+### 2. Matching alone, against omp (µs)
+
+| | p50 | p99 |
+|---|---|---|
+| akhook, `RuleSet::answer`, 37 fixed rules | 3.4 | 13.1 |
+| omp's interceptor and TTSR manager (bun 1.4.4) | 1.9 | 9.2 |
+
+akhook's matching at 10 / 100 / 1000 rules: p50 1.8 / 8.5 / 188 µs.
+
+### 3. A whole `akhook claude-code hook PreToolUse` process (ms)
+
+| run | median wall | median CPU |
+|---|---|---|
+| no config found (process start, read the call) | 1.3 | 1.2 |
+| cold: a new state database, the example's config | 97.5 | 228 |
+| warm: the example's config, no rule holds | 102.8 | 226 |
+| warm: the example's config, a rule denies | 91.3 | 222 |
+| warm: 37 fixed rules | 104.6 | 231 |
+
+Cold and warm differ by less than the noise (±20 ms).
+
+### 4. Where a process's time goes (ms, median)
+
+| step | time |
+|---|---|
+| process start, read the call, find the config | 1.3 |
+| open SQLite (existing / new database) | 0.15 / 10–24 |
+| load the config into one Xmas.JS realm | 45 |
+| … of which the realm and akhook, before any rule | 40 |
+| load it into 4 realms, as a host does | 51–57 |
+| compile the rules (37) | 20 |
+| answer the call | 0.4–1.0 |
+
+### What it says
+
+- **Startup dominates.** A process takes about 95 ms; the call itself is
+  under 1 ms. Most of the rest is Xmas.JS loading akhook (40 ms) and the
+  rules' regexes compiling (20 ms).
+- **Fixed rules are cheap; JS is not.** A JS call costs 70–130 µs, so a
+  JS matcher is 100× to 1000× slower than the same rule fixed.
+- **Rust does not beat omp's JS.** Under bun's JIT omp's checks take
+  1.9 µs, akhook's matching 3.4 µs.
+
+### Hotspots (not fixed here)
+
+1. Every process sets up a realm and loads akhook (40 ms), and a host loads
+   4 realms where one call needs one.
+2. Regexes compile in Unicode mode: omp's `isRecord` pattern takes 2.5 ms,
+   15 µs in ASCII mode; 1000 rules take 550 ms.
+3. Each JS call evals a generated script and hops threads (~100 µs); matcher
+   calls run one by one, unbatched, and even when the rule's glob fails.
+4. `RuleSet` finds calls and results by linear scans (quadratic in the rule
+   count) and serializes the event twice per call.
